@@ -1,0 +1,19 @@
+# Chaves privadas e pacotes com chave
+*.key
+*.p12
+*.pfx
+*.pem
+!**/public/*.pem
+
+# Segredos e variáveis de ambiente
+.env
+*.env
+master.key
+*secret*
+
+# Ambiente e banco local
+__pycache__/
+.venv/
+node_modules/
+*.db
+*.sqlite3
