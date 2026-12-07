@@ -38,3 +38,4 @@ O objetivo é construir um ambiente web seguro em laboratório isolado (PKI pró
 ├── caderno/     # Caderno de laboratório cronológico em Markdown (etapas e falhas)
 ├── .gitignore   # Bloqueio de chaves privadas, pacotes .p12, .env e segredos
 └── README.md
+```
