@@ -261,5 +261,32 @@ Revoked Certificates:
                 Key Compromise
 ```
 
+---
+
+## 6. Item 4 — Justificativa Técnica do Intervalo de Atualização da CRL (para o Relatório)
+
+### 6.1. Política Adotada
+
+- **Intervalo regular (`thisUpdate` → `nextUpdate`):** **7 dias** (`default_crl_days = 7` em `ca/intermediate/openssl.cnf`), com reemissão preventiva antes do vencimento de `nextUpdate`.
+- **Reemissão emergencial sob demanda:** sempre que ocorrer revogação por incidente (`keyCompromise`, perda de dispositivo ou desligamento de administrador), a CRL é regenerada imediatamente (incrementando `CRL Number`) e o servidor web (Nginx) é recarregado (`nginx -s reload`), reduzindo a janela efetiva de revogação no endpoint `/admin` de dias para segundos.
+
+### 6.2. Fundamentação Técnica (RFC 5280, NIST SP 800-52 Rev. 2, Ristić e Ficha 04)
+
+1. **Coerência com as validades curtas da Ficha 04:** Na Ficha 04, o certificado mais curto é o de cliente mTLS (**14 dias**) e o do servidor é de **60 dias**. A validade curta já reduz estruturalmente a superfície de exposição; fixar `nextUpdate` em **7 dias** (metade da vida do certificado de cliente) acompanha a cadência curta da ficha sem exigir rotação manual diária que causaria falhas operacionais (`CRL has expired`) em laboratório.
+2. **Trade-off entre janela de exposição e disponibilidade (*fail-closed*):** Em verificações rigorosas de CRL (como `ssl_crl` no Nginx e `openssl verify -crl_check`), uma CRL vencida faz o validador rejeitar **todos** os certificados emitidos pela CA até que uma nova CRL seja publicada. Intervalos excessivamente curtos (ex.: 1–6 horas) aumentam o risco de indisponibilidade caso a CA Intermediária esteja temporariamente offline; intervalos muito longos (ex.: 30–90 dias) ampliam demais a janela em que um cliente com CRL em cache continua confiando em um certificado comprometido. O ciclo de **7 dias + reemissão emergencial sob demanda** equilibra ambos os riscos.
+3. **Por que publicação via HTTP puro (`http://docs-int.cartorio-norte.lab:8080/intermediate.crl`):** Conforme a RFC 5280 e Ristić (*Bulletproof TLS and PKI*), a distribuição da CRL usa HTTP sem TLS para evitar dependência circular durante o handshake e conflito com HSTS do domínio principal (`docs.cartorio-norte.lab`). A autenticidade e integridade da lista são asseguradas criptograficamente pela assinatura `ecdsa-with-SHA256` da CA Intermediária e pelo `CRL Number` monotônico (que protege contra replay de CRLs antigas).
+4. **Limitações conhecidas da CRL:** Clientes externos podem manter a CRL em cache até `nextUpdate`, e o tamanho da lista cresce linearmente com o número de revogações. No escopo deste projeto (PKI privada de pequeno porte com mTLS verificado no servidor), o Nginx lê a CRL diretamente em disco com recarga instantânea — cenário cuja latência real será medida empiricamente na **Falha 3**.
+
+---
+
+## 7. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+1. **CRL assinada pela Intermediária:** Emitida nos formatos PEM (`intermediate.crl.pem`) e DER (`intermediate.crl`, MIME `application/pkix-crl`), com assinatura `ecdsa-with-SHA256`, `Authority Key Identifier` correspondente à CA Intermediária, `CRL Number` monotônico (`4096` → `4097`) e janela `nextUpdate` de 7 dias.
+2. **Publicação HTTP e `CRL Distribution Points`:** Ambos os certificados folha reemitidos (`server.cert.pem` serial `1002` e `admin.cert.pem` serial `1003`, além de `server.chain.pem` e `admin.p12`) carregam `URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl`, validada via `curl` + `openssl crl -inform DER`.
+3. **Revogação comprovada com certificado descartável:** O certificado descartável (`serial=1004`) foi aceito antes da revogação (`OK`), revogado com motivo `Key Compromise`, listado em `openssl crl -text` (local e HTTP) e imediatamente rejeitado por `openssl verify -crl_check` com `error 23 at 0 depth lookup: certificate revoked`, sem impactar os certificados válidos de servidor e administrador (`OK`).
+4. **Critério de Verificação da Etapa 4:** Atendido integralmente (*"openssl crl -text lista o certificado revogado"*), com justificativa formal do intervalo de atualização e zero segredos no Git, habilitando o avanço para a **Etapa 5 (Servidor Web Nginx em Docker com TLS 1.3, `X25519`, HSTS e mTLS + CRL em `/admin`)**.
+
+
 
 
