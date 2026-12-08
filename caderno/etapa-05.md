@@ -156,5 +156,72 @@ Content-Type: application/pkix-crl
 Content-Length: 334
 ```
 
+---
+
+## 6. Item 4 — mTLS e Validação de CRL em `/admin`
+
+### 6.1. Comandos Executados
+
+```bash
+# 1. CRL da CA Raiz (365 dias, chave permanece offline fora do repo) e bundles públicos
+echo 1000 > ca/root/crlnumber
+openssl ca -config ca/root/openssl.cnf \
+  -keyfile ../cartorio-norte-root-ca-offline/ca.key.pem \
+  -gencrl -out ca/root/public/ca.crl.pem
+chmod 444 ca/root/public/ca.crl.pem
+
+cat ca/intermediate/public/intermediate.cert.pem ca/root/public/ca.cert.pem \
+  > ca/intermediate/public/ca-chain.cert.pem
+cat ca/intermediate/public/intermediate.crl.pem ca/root/public/ca.crl.pem \
+  > ca/intermediate/public/ca-bundle.crl.pem
+chmod 444 ca/intermediate/public/ca-chain.cert.pem ca/intermediate/public/ca-bundle.crl.pem
+
+# 2. Recriar container Nginx com bundles montados em :ro e validar mTLS + CRL
+docker compose -f servidor/docker-compose.yml up -d --force-recreate
+docker exec cartorio-norte-nginx nginx -t
+docker inspect cartorio-norte-nginx --format '{{range .Mounts}}{{.Destination}} RW={{.RW}}{{"\n"}}{{end}}'
+
+openssl verify -crl_check_all -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem -CRLfile ca/intermediate/public/ca-bundle.crl.pem ca/intermediate/public/admin.cert.pem
+openssl verify -crl_check_all -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem -CRLfile ca/intermediate/public/ca-bundle.crl.pem ca/client/csr/descartavel.cert.pem
+
+curl -sS -i --cacert ca/root/public/ca.cert.pem --resolve docs.cartorio-norte.lab:443:127.0.0.1 https://docs.cartorio-norte.lab/
+curl -sS -i --cacert ca/root/public/ca.cert.pem --resolve docs.cartorio-norte.lab:443:127.0.0.1 https://docs.cartorio-norte.lab/admin
+curl -sS -i --cacert ca/root/public/ca.cert.pem --cert ca/intermediate/public/admin.cert.pem --key ca/client/private/admin.key.pem --resolve docs.cartorio-norte.lab:443:127.0.0.1 https://docs.cartorio-norte.lab/admin
+```
+
+### 6.2. Evidência
+
+```text
+=== Mounts :ro ===
+/etc/nginx/certs/ca-bundle.crl.pem RW=false
+/etc/nginx/certs/ca-chain.cert.pem RW=false
+/etc/nginx/certs/server.chain.pem RW=false
+/etc/nginx/certs/server.key.pem RW=false
+/etc/nginx/conf.d/default.conf RW=false
+/usr/share/nginx/crl/intermediate.crl RW=false
+
+=== openssl verify -crl_check_all (cadeia completa Raiz + Intermediária) ===
+ca/intermediate/public/admin.cert.pem: OK
+C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Teste Revogacao, CN=descartavel.docs.cartorio-norte.lab
+error 23 at 0 depth lookup: certificate revoked
+error ca/client/csr/descartavel.cert.pem: verification failed
+
+=== GET / sem cert cliente (200 OK) ===
+HTTP/1.1 200 OK
+Strict-Transport-Security: max-age=31536000
+Cartorio Norte TLS - Servidor operacional
+
+=== GET /admin sem cert cliente (403 Forbidden) ===
+HTTP/1.1 403 Forbidden
+Strict-Transport-Security: max-age=31536000
+Acesso negado: certificado de cliente mTLS valido obrigatorio.
+
+=== GET /admin COM cert admin mTLS (200 OK) ===
+HTTP/1.1 200 OK
+Strict-Transport-Security: max-age=31536000
+Area administrativa autenticada via mTLS: CN=admin.docs.cartorio-norte.lab,OU=Administracao,O=Cartorio Norte,L=Cuiaba,ST=MT,C=BR
+```
+
+
 
 
