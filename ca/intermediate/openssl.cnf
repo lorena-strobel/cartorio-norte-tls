@@ -17,6 +17,7 @@ cert_opt          = ca_default
 default_days      = 60
 preserve          = no
 policy            = policy_loose
+copy_extensions   = none
 
 [ policy_loose ]
 countryName             = optional
@@ -39,3 +40,16 @@ L  = Cuiaba
 O  = Cartorio Norte
 OU = PKI
 CN = Cartorio Norte Intermediate CA
+
+[ server_cert ]
+basicConstraints       = critical, CA:FALSE
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid,issuer:always
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = serverAuth
+subjectAltName         = @server_alt_names
+
+[ server_alt_names ]
+DNS.1 = docs.cartorio-norte.lab
+DNS.2 = docs-int.cartorio-norte.lab
+IP.1  = fd00::20
