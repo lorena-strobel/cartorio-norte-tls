@@ -233,4 +233,52 @@ CLIENT PUBKEY MATCH: OK
 ca/intermediate/public/admin.cert.pem: OK
 ```
 
+---
+
+## 5. Item 3 — Arquivo de Cadeia do Servidor (`servidor + intermediária`) e Verificação
+
+### 5.1. Comandos Executados
+
+```bash
+cat ca/intermediate/public/server.cert.pem ca/intermediate/public/intermediate.cert.pem \
+  > ca/intermediate/public/server.chain.pem
+chmod 444 ca/intermediate/public/server.chain.pem
+
+stat -c '%a %n' ca/intermediate/public/server.chain.pem
+grep -c 'BEGIN CERTIFICATE' ca/intermediate/public/server.chain.pem
+openssl crl2pkcs7 -nocrl -certfile ca/intermediate/public/server.chain.pem | openssl pkcs7 -print_certs -noout
+openssl verify -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem ca/intermediate/public/server.cert.pem
+openssl verify -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/server.chain.pem ca/intermediate/public/server.chain.pem
+openssl verify -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem ca/intermediate/public/admin.cert.pem
+```
+
+### 5.2. Evidência
+
+```text
+444 ca/intermediate/public/server.chain.pem
+CERT COUNT: 2
+--- Chain order ---
+subject=C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Servidor Web, CN=docs.cartorio-norte.lab
+issuer=C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+
+subject=C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+issuer=C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Root CA
+
+--- Verify ---
+ca/intermediate/public/server.cert.pem: OK
+ca/intermediate/public/server.chain.pem: OK
+ca/intermediate/public/admin.cert.pem: OK
+```
+
+---
+
+## 6. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+1. **Certificado do Servidor (`server.cert.pem`):** Emitido pela CA Intermediária com **ECDSA P-256** (`prime256v1`), assinatura `ecdsa-with-SHA256`, validade exata de **60 dias** (`08/12/2026` a `06/02/2027`), `CA:FALSE`, `Digital Signature` (sem `keyEncipherment`, conforme RFC 5280/8446 para ECDSA), `TLS Web Server Authentication` (`serverAuth`) e os 3 SANs exatos da Ficha 04 (`DNS:docs.cartorio-norte.lab`, `DNS:docs-int.cartorio-norte.lab`, `IP Address:FD00:0:0:0:0:0:0:20`).
+2. **Certificado de Cliente mTLS (`admin.cert.pem` e `admin.p12`):** Chave **ECDSA P-256** gerada localmente na pasta isolada do cliente (`ca/client/private/`), submetendo apenas a CSR à CA Intermediária. Certificado emitido com validade exata de **14 dias** (`08/12/2026` a `22/12/2026`), `CA:FALSE`, `Digital Signature`, `TLS Web Client Authentication` (`clientAuth`) e exportado em PKCS#12 (`admin.p12`, `chmod 400`) protegido por senha (PBES2/PBKDF2/AES-256-CBC/HMAC-SHA-256).
+3. **Arquivo de Cadeia (`server.chain.pem`) e Verificação:** Contém exatamente 2 certificados na ordem correta exigida pelo TLS 1.3 (folha do servidor seguida pela intermediária, sem a CA Raiz). O `openssl verify` validou `server.cert.pem`, `server.chain.pem` e `admin.cert.pem` com retorno `OK` contra `ca/root/public/ca.cert.pem`, com correspondência matemática confirmada entre chaves privadas e certificados e zero segredos versionados no Git.
+4. **Critério de Verificação da Etapa 3:** Atendido integralmente (*"openssl verify aceita a cadeia; os SANs conferem com a ficha"*), habilitando o avanço para a **Etapa 4 (CRL — Lista de Certificados Revogados)**.
+
+
 
