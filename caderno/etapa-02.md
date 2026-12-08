@@ -112,4 +112,82 @@ Certificate:
         d1:6e:9e:af:e1:37:95:e4:8e:c4:f0:24:19:17:00:c5:6a
 ```
 
+---
+
+## 5. Item 3 — CA Intermediária (ECDSA P-256, 4 anos, `CA:TRUE, pathlen:0`)
+
+### 5.1. Comandos Executados
+
+```bash
+touch ca/root/index.txt
+echo 1000 > ca/root/serial
+mkdir -p ca/intermediate/{private,public,csr,newcerts,crl}
+chmod 700 ca/intermediate/private
+
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -aes-256-cbc \
+  -out ca/intermediate/private/intermediate.key.pem
+chmod 400 ca/intermediate/private/intermediate.key.pem
+
+openssl req -config ca/intermediate/openssl.cnf -new -sha256 \
+  -key ca/intermediate/private/intermediate.key.pem \
+  -out ca/intermediate/csr/intermediate.csr.pem
+
+openssl ca -config ca/root/openssl.cnf -extensions v3_intermediate_ca \
+  -days 1461 -notext -md sha256 \
+  -in ca/intermediate/csr/intermediate.csr.pem \
+  -out ca/intermediate/public/intermediate.cert.pem
+chmod 444 ca/intermediate/public/intermediate.cert.pem
+
+stat -c '%a %n' ca/intermediate/private/intermediate.key.pem ca/intermediate/public/intermediate.cert.pem
+head -n 1 ca/intermediate/private/intermediate.key.pem
+openssl x509 -noout -text -in ca/intermediate/public/intermediate.cert.pem
+openssl verify -CAfile ca/root/public/ca.cert.pem ca/intermediate/public/intermediate.cert.pem
+```
+
+### 5.2. Evidência
+
+```text
+400 ca/intermediate/private/intermediate.key.pem
+444 ca/intermediate/public/intermediate.cert.pem
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 4096 (0x1000)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Root CA
+        Validity
+            Not Before: Dec  8 20:38:19 2026 GMT
+            Not After : Dec  8 20:38:19 2030 GMT
+        Subject: C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:60:55:05:c4:89:82:3e:a8:6e:74:d5:4d:9e:cd:
+                    0f:a5:e7:fd:1a:f7:86:19:09:0d:58:fb:c4:20:3e:
+                    28:e2:d4:bf:13:5e:89:f3:cf:f6:d4:22:1f:fe:ab:
+                    bf:b3:b1:83:49:3e:63:7d:45:36:c3:03:10:7f:fe:
+                    f5:ec:a7:07:ba
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                EB:BF:54:8E:ED:1E:27:BA:04:1F:DB:CB:EC:84:D0:2F:11:75:95:6A
+            X509v3 Authority Key Identifier: 
+                F6:05:96:C2:1F:39:9D:50:A3:23:69:0D:2E:9C:3A:FF:7C:46:BF:67
+            X509v3 Basic Constraints: critical
+                CA:TRUE, pathlen:0
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:44:02:20:54:02:3b:25:e4:0a:77:0b:d4:45:10:c8:50:d9:
+        14:96:72:e6:a5:0e:f3:8c:3b:1f:43:00:e7:d2:e4:e0:74:ce:
+        02:20:33:d9:3e:aa:11:fb:f8:eb:ae:58:d0:d9:30:f1:9b:93:
+        d4:5f:72:6c:15:6c:8b:e2:ed:5e:b3:6b:9a:e1:68:77
+ca/intermediate/public/intermediate.cert.pem: OK
+```
+
+
 
