@@ -118,4 +118,43 @@ TLS_AES_256_GCM_SHA384 -> New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384 Verify 
 TLS_CHACHA20_POLY1305_SHA256 -> New, TLSv1.3, Cipher is TLS_CHACHA20_POLY1305_SHA256 Verify return code: 0 (ok)
 ```
 
+---
+
+## 5. Item 3 — HSTS e Redirecionamento HTTP → HTTPS
+
+### 5.1. Comandos Executados
+
+```bash
+docker compose -f servidor/docker-compose.yml restart nginx
+docker exec cartorio-norte-nginx nginx -t
+curl -sSI --resolve docs.cartorio-norte.lab:80:127.0.0.1 http://docs.cartorio-norte.lab/
+curl -sSI --cacert ca/root/public/ca.cert.pem --resolve docs.cartorio-norte.lab:443:127.0.0.1 https://docs.cartorio-norte.lab/
+curl -sSfI --resolve docs-int.cartorio-norte.lab:8080:127.0.0.1 http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+```
+
+### 5.2. Evidência
+
+```text
+=== HTTP :80 redirect ===
+HTTP/1.1 301 Moved Permanently
+Server: nginx/1.31.10
+Date: Tue, 08 Dec 2026 23:49:16 GMT
+Location: https://docs.cartorio-norte.lab/
+
+=== HTTPS :443 HSTS ===
+HTTP/1.1 200 OK
+Server: nginx/1.31.10
+Date: Tue, 08 Dec 2026 23:49:16 GMT
+Content-Type: text/plain
+Content-Length: 42
+Strict-Transport-Security: max-age=31536000
+
+=== CRL HTTP :8080 (sem HSTS) ===
+HTTP/1.1 200 OK
+Server: nginx/1.31.10
+Content-Type: application/pkix-crl
+Content-Length: 334
+```
+
+
 
