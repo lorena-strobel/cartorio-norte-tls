@@ -66,3 +66,56 @@ Content-Type: application/pkix-crl
 Content-Length: 334
 ```
 
+---
+
+## 4. Item 2 — Somente TLS 1.3, Curva `X25519` e Suítes da Ficha 04
+
+### 4.1. Comandos Executados
+
+```bash
+docker compose -f servidor/docker-compose.yml restart nginx
+docker exec cartorio-norte-nginx nginx -t
+
+# 1. TLS 1.3 + X25519 (esperado: aceito)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1_3 -groups X25519 </dev/null
+
+# 2. TLS 1.2 (esperado: recusado)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -tls1_2 </dev/null
+
+# 3. TLS 1.3 com curva P-256 fora da ficha (esperado: recusado)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -tls1_3 -groups P-256 </dev/null
+
+# 4. Teste individual das 3 suítes da Ficha 04
+for cs in TLS_AES_128_GCM_SHA256 TLS_AES_256_GCM_SHA384 TLS_CHACHA20_POLY1305_SHA256; do
+  openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1_3 -groups X25519 -ciphersuites "$cs" </dev/null
+done
+```
+
+### 4.2. Evidência
+
+```text
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+
+=== 1. TLS 1.3 + X25519 (aceito) ===
+Peer signing digest: SHA256
+Peer signature type: ecdsa_secp256r1_sha256
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+
+=== 2. TLS 1.2 (recusado) ===
+error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version:SSL alert number 70
+New, (NONE), Cipher is (NONE)
+
+=== 3. TLS 1.3 + P-256 (recusado) ===
+error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:SSL alert number 40
+New, (NONE), Cipher is (NONE)
+
+=== 4. 3 Suítes da Ficha 04 ===
+TLS_AES_128_GCM_SHA256 -> New, TLSv1.3, Cipher is TLS_AES_128_GCM_SHA256 Verify return code: 0 (ok)
+TLS_AES_256_GCM_SHA384 -> New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384 Verify return code: 0 (ok)
+TLS_CHACHA20_POLY1305_SHA256 -> New, TLSv1.3, Cipher is TLS_CHACHA20_POLY1305_SHA256 Verify return code: 0 (ok)
+```
+
+
