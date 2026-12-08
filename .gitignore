@@ -2,8 +2,22 @@
 *.key
 *.p12
 *.pfx
+*.p8
+*.pkcs8
+*.pass
+*.srl
 *.pem
-!**/public/*.pem
+!**/public/*.cert.pem
+!**/public/*.chain.pem
+*key*.pem
+**/private/
+
+# Estado local runtime da CA OpenSSL (nao versionar)
+ca/**/index.txt*
+ca/**/serial*
+ca/**/crlnumber*
+ca/**/newcerts/
+ca/**/csr/
 
 # Segredos e variáveis de ambiente
 .env
