@@ -69,3 +69,92 @@ verify OK
 verify OK
 ```
 
+---
+
+## 4. Item 2 — Publicação HTTP da CRL e `CRL Distribution Points` nos Certificados
+
+### 4.1. Comandos Executados
+
+```bash
+chmod 644 ca/intermediate/public/server.cert.pem ca/intermediate/public/admin.cert.pem ca/intermediate/public/server.chain.pem
+chmod 600 ca/client/private/admin.p12
+
+openssl ca -config ca/intermediate/openssl.cnf \
+  -extensions server_cert -days 60 -notext -md sha256 \
+  -in ca/server/csr/server.csr.pem \
+  -out ca/intermediate/public/server.cert.pem
+
+openssl ca -config ca/intermediate/openssl.cnf \
+  -extensions client_cert -days 14 -notext -md sha256 \
+  -in ca/client/csr/admin.csr.pem \
+  -out ca/intermediate/public/admin.cert.pem
+
+cat ca/intermediate/public/server.cert.pem ca/intermediate/public/intermediate.cert.pem \
+  > ca/intermediate/public/server.chain.pem
+chmod 444 ca/intermediate/public/server.cert.pem ca/intermediate/public/admin.cert.pem ca/intermediate/public/server.chain.pem
+
+openssl pkcs12 -export \
+  -inkey ca/client/private/admin.key.pem \
+  -in ca/intermediate/public/admin.cert.pem \
+  -certfile ca/intermediate/public/intermediate.cert.pem \
+  -name "Admin Cartorio Norte (mTLS)" \
+  -out ca/client/private/admin.p12
+chmod 400 ca/client/private/admin.p12
+
+openssl x509 -noout -serial -subject -dates -ext crlDistributionPoints,subjectAltName -in ca/intermediate/public/server.cert.pem
+openssl x509 -noout -serial -subject -dates -ext crlDistributionPoints -in ca/intermediate/public/admin.cert.pem
+openssl verify -crl_check -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem -CRLfile ca/intermediate/public/intermediate.crl.pem ca/intermediate/public/server.cert.pem ca/intermediate/public/admin.cert.pem
+openssl verify -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/server.chain.pem ca/intermediate/public/server.chain.pem
+
+python3 -m http.server 8080 --bind 127.0.0.1 --directory ca/intermediate/public &
+curl -sSfI --resolve docs-int.cartorio-norte.lab:8080:127.0.0.1 http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+curl -sSf --resolve docs-int.cartorio-norte.lab:8080:127.0.0.1 http://docs-int.cartorio-norte.lab:8080/intermediate.crl | openssl crl -inform DER -noout -issuer -lastupdate -nextupdate -crlnumber
+```
+
+### 4.2. Evidência
+
+#### Certificados Reemitidos com `CRL Distribution Points` e Validação `-crl_check`
+
+```text
+serial=1002
+subject=C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Servidor Web, CN=docs.cartorio-norte.lab
+notBefore=Dec  8 23:01:33 2026 GMT
+notAfter=Feb  6 23:01:33 2027 GMT
+X509v3 Subject Alternative Name: 
+    DNS:docs.cartorio-norte.lab, DNS:docs-int.cartorio-norte.lab, IP Address:FD00:0:0:0:0:0:0:20
+X509v3 CRL Distribution Points: 
+    Full Name:
+      URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+
+---
+serial=1003
+subject=C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Administracao, CN=admin.docs.cartorio-norte.lab
+notBefore=Dec  8 23:03:27 2026 GMT
+notAfter=Dec 22 23:03:27 2026 GMT
+X509v3 CRL Distribution Points: 
+    Full Name:
+      URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+
+---
+ca/intermediate/public/server.cert.pem: OK
+ca/intermediate/public/admin.cert.pem: OK
+ca/intermediate/public/server.chain.pem: OK
+```
+
+#### Publicação HTTP da CRL (`Content-type: application/pkix-crl`)
+
+```text
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3.14.4
+Date: Tue, 08 Dec 2026 23:06:51 GMT
+Content-type: application/pkix-crl
+Content-Length: 295
+Last-Modified: Tue, 08 Dec 2026 22:56:10 GMT
+
+issuer=C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+lastUpdate=Dec  8 22:54:14 2026 GMT
+nextUpdate=Dec 15 22:54:14 2026 GMT
+crlNumber=0x1000
+```
+
+

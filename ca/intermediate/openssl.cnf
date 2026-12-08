@@ -52,6 +52,7 @@ authorityKeyIdentifier = keyid,issuer:always
 keyUsage               = critical, digitalSignature
 extendedKeyUsage       = serverAuth
 subjectAltName         = @server_alt_names
+crlDistributionPoints  = URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
 
 [ server_alt_names ]
 DNS.1 = docs.cartorio-norte.lab
@@ -64,6 +65,7 @@ subjectKeyIdentifier   = hash
 authorityKeyIdentifier = keyid,issuer:always
 keyUsage               = critical, digitalSignature
 extendedKeyUsage       = clientAuth
+crlDistributionPoints  = URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
 
 [ crl_ext ]
 authorityKeyIdentifier = keyid:always
