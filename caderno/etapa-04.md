@@ -157,4 +157,109 @@ nextUpdate=Dec 15 22:54:14 2026 GMT
 crlNumber=0x1000
 ```
 
+---
+
+## 5. Item 3 — Teste de Revogação com Certificado Descartável
+
+### 5.1. Comandos Executados
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 \
+  -out ca/client/private/descartavel.key.pem
+chmod 400 ca/client/private/descartavel.key.pem
+
+openssl req -new -sha256 \
+  -key ca/client/private/descartavel.key.pem \
+  -subj "/C=BR/ST=MT/L=Cuiaba/O=Cartorio Norte/OU=Teste Revogacao/CN=descartavel.docs.cartorio-norte.lab" \
+  -out ca/client/csr/descartavel.csr.pem
+
+openssl ca -config ca/intermediate/openssl.cnf \
+  -extensions client_cert -days 14 -notext -md sha256 \
+  -in ca/client/csr/descartavel.csr.pem \
+  -out ca/client/csr/descartavel.cert.pem
+
+# Validação ANTES da revogação
+openssl verify -crl_check \
+  -CAfile ca/root/public/ca.cert.pem \
+  -untrusted ca/intermediate/public/intermediate.cert.pem \
+  -CRLfile ca/intermediate/public/intermediate.crl.pem \
+  ca/client/csr/descartavel.cert.pem
+
+# Revogação e regeneração da CRL (PEM e DER)
+openssl ca -config ca/intermediate/openssl.cnf \
+  -revoke ca/client/csr/descartavel.cert.pem -crl_reason keyCompromise
+
+chmod 644 ca/intermediate/public/intermediate.crl.pem ca/intermediate/public/intermediate.crl
+openssl ca -config ca/intermediate/openssl.cnf -gencrl \
+  -out ca/intermediate/public/intermediate.crl.pem
+openssl crl -in ca/intermediate/public/intermediate.crl.pem -outform DER \
+  -out ca/intermediate/public/intermediate.crl
+chmod 444 ca/intermediate/public/intermediate.crl.pem ca/intermediate/public/intermediate.crl
+
+# Validação APÓS revogação (local e via HTTP) e limpeza da chave descartável
+openssl crl -in ca/intermediate/public/intermediate.crl.pem -noout -text
+openssl verify -crl_check -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem -CRLfile ca/intermediate/public/intermediate.crl.pem ca/client/csr/descartavel.cert.pem
+openssl verify -crl_check -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem -CRLfile ca/intermediate/public/intermediate.crl.pem ca/intermediate/public/server.cert.pem ca/intermediate/public/admin.cert.pem
+curl -sSf --resolve docs-int.cartorio-norte.lab:8080:127.0.0.1 http://docs-int.cartorio-norte.lab:8080/intermediate.crl | openssl crl -inform DER -noout -crlnumber -text | grep -A 5 -E "CRL Number|Revoked Certificates"
+rm -f ca/client/private/descartavel.key.pem
+```
+
+### 5.2. Evidência
+
+#### Validação Antes da Revogação
+
+```text
+ca/client/csr/descartavel.cert.pem: OK
+```
+
+#### CRL Atualizada (`openssl crl -text`) Listando o Certificado Descartável Revogado
+
+```text
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+        Last Update: Dec  8 23:15:53 2026 GMT
+        Next Update: Dec 15 23:15:53 2026 GMT
+        CRL extensions:
+            X509v3 Authority Key Identifier: 
+                EB:BF:54:8E:ED:1E:27:BA:04:1F:DB:CB:EC:84:D0:2F:11:75:95:6A
+            X509v3 CRL Number: 
+                4097
+Revoked Certificates:
+    Serial Number: 1004
+        Revocation Date: Dec  8 23:14:15 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Key Compromise
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:46:02:21:00:81:27:7b:54:eb:ea:52:3a:53:72:cb:ec:43:
+        70:1f:7d:44:93:02:7d:79:29:ac:d5:68:79:86:cd:81:ac:e9:
+        d5:02:21:00:dc:48:1f:00:bd:b6:f5:bb:d4:aa:89:48:4b:35:
+        77:83:52:51:2c:15:8e:71:f5:5b:ac:9a:bf:97:84:26:3f:6e
+```
+
+#### Validação Após a Revogação (Rejeição do Descartável, Aceitação de Servidor/Admin e Confirmação HTTP)
+
+```text
+C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Teste Revogacao, CN=descartavel.docs.cartorio-norte.lab
+error 23 at 0 depth lookup: certificate revoked
+error ca/client/csr/descartavel.cert.pem: verification failed
+
+ca/intermediate/public/server.cert.pem: OK
+ca/intermediate/public/admin.cert.pem: OK
+
+# Confirmação via HTTP (DER):
+            X509v3 CRL Number: 
+                4097
+Revoked Certificates:
+    Serial Number: 1004
+        Revocation Date: Dec  8 23:14:15 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Key Compromise
+```
+
+
 
