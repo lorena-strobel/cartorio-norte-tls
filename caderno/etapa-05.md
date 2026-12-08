@@ -1,0 +1,68 @@
+# Caderno de Laboratório - Etapa 05: Servidor Web (Nginx em Docker)
+
+## 1. Identificação
+
+- **Etapa:** 05 — Servidor Web Seguro (Nginx em Docker, TLS 1.3 exclusivo, `X25519`, HSTS, mTLS + CRL em `/admin`, Navegador e `testssl.sh`)
+- **Data:** 08/12/2026
+- **Horário:** 19:47
+- **Autor:** Mateus de Souza Arruda (Pessoa A — Trilha A)
+- **Disciplina:** Segurança de Sistemas de Computação (IFMT)
+- **Professor:** Ruy de Oliveira
+- **Ficha Designada:** **Ficha 04**
+
+---
+
+## 2. Hipótese (escrita antes da execução)
+
+Ao executar o **Nginx (`nginx:alpine`)** em Docker montando apenas `server.chain.pem`, `server.key.pem`, `ca-chain.cert.pem`, `ca-bundle.crl.pem`, `intermediate.crl` e `nginx.conf` em volumes somente leitura (`:ro`), restringindo explicitamente `ssl_protocols TLSv1.3`, `ssl_ecdh_curve X25519` e as 3 suítes AEAD da Ficha 04, ativando HSTS (`max-age=31536000`) com redirecionamento HTTP→HTTPS na porta `80` e exigindo mTLS com validação de CRL (`ssl_verify_client optional` + `ssl_crl`) na rota `/admin`:
+1. `docker inspect` comprovará que todas as montagens de chave e certificado estão em modo somente leitura (`RW=false`).
+2. `openssl s_client -tls1_3 -groups X25519` concluirá o handshake com `Verify return code: 0 (ok)`, enquanto `-tls1_2` e `-tls1_3 -groups P-256` serão recusados.
+3. Requisições HTTP na porta `80` receberão `301` para HTTPS e respostas HTTPS trarão `Strict-Transport-Security: max-age=31536000`, preservando a CRL HTTP na porta `8080`.
+4. `/` responderá `200 OK` sem certificado de cliente, `/admin` retornará `403` sem certificado e `200 OK` com o certificado de administrador (`admin.cert.pem`/`admin.p12`), enquanto certificados revogados falharão na validação CRL.
+5. Com a CA Raiz instalada no Firefox (sem desativar verificações), `https://docs.cartorio-norte.lab/` exibirá cadeado válido e `testssl.sh` não apontará desvios em relação à Ficha 04.
+
+---
+
+## 3. Item 1 — Nginx em Docker com Chaves em Volumes Somente Leitura (`:ro`)
+
+### 3.1. Comandos Executados
+
+```bash
+git checkout -b etapa-05
+docker compose -f servidor/docker-compose.yml up -d
+docker ps --filter name=cartorio-norte-nginx --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+docker inspect cartorio-norte-nginx --format '{{range .Mounts}}{{.Destination}} RW={{.RW}}{{"\n"}}{{end}}'
+curl -sS -i --cacert ca/root/public/ca.cert.pem --resolve docs.cartorio-norte.lab:443:127.0.0.1 https://docs.cartorio-norte.lab/
+curl -sSfI --resolve docs-int.cartorio-norte.lab:8080:127.0.0.1 http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+```
+
+### 3.2. Evidência
+
+```text
+NAMES                  IMAGE          STATUS                  PORTS
+cartorio-norte-nginx   nginx:alpine   Up Less than a second   0.0.0.0:80->80/tcp, [::]:80->80/tcp, 0.0.0.0:443->443/tcp, [::]:443->443/tcp, 0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+
+# Volumes montados (todos somente leitura):
+/etc/nginx/certs/server.chain.pem RW=false
+/etc/nginx/certs/server.key.pem RW=false
+/etc/nginx/conf.d/default.conf RW=false
+/usr/share/nginx/crl/intermediate.crl RW=false
+
+# HTTPS :443 (validado com a CA Raiz):
+HTTP/1.1 200 OK
+Server: nginx/1.31.10
+Date: Tue, 08 Dec 2026 23:47:43 GMT
+Content-Type: text/plain
+Content-Length: 42
+Connection: keep-alive
+
+Cartorio Norte TLS - Servidor operacional
+
+# CRL HTTP :8080:
+HTTP/1.1 200 OK
+Server: nginx/1.31.10
+Date: Tue, 08 Dec 2026 23:47:43 GMT
+Content-Type: application/pkix-crl
+Content-Length: 334
+```
+
