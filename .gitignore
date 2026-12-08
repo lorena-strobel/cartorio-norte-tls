@@ -9,6 +9,7 @@
 *.pem
 !**/public/*.cert.pem
 !**/public/*.chain.pem
+!**/public/*.crl.pem
 *key*.pem
 **/private/
 

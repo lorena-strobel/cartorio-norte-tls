@@ -9,6 +9,9 @@ new_certs_dir     = $dir/newcerts
 database          = $dir/index.txt
 serial            = $dir/serial
 crlnumber         = $dir/crlnumber
+crl               = $dir/public/intermediate.crl.pem
+crl_extensions    = crl_ext
+default_crl_days  = 7
 private_key       = $dir/private/intermediate.key.pem
 certificate       = $dir/public/intermediate.cert.pem
 default_md        = sha256
@@ -18,6 +21,7 @@ default_days      = 60
 preserve          = no
 policy            = policy_loose
 copy_extensions   = none
+unique_subject    = no
 
 [ policy_loose ]
 countryName             = optional
@@ -48,6 +52,7 @@ authorityKeyIdentifier = keyid,issuer:always
 keyUsage               = critical, digitalSignature
 extendedKeyUsage       = serverAuth
 subjectAltName         = @server_alt_names
+crlDistributionPoints  = URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
 
 [ server_alt_names ]
 DNS.1 = docs.cartorio-norte.lab
@@ -60,3 +65,7 @@ subjectKeyIdentifier   = hash
 authorityKeyIdentifier = keyid,issuer:always
 keyUsage               = critical, digitalSignature
 extendedKeyUsage       = clientAuth
+crlDistributionPoints  = URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always
