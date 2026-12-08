@@ -189,5 +189,56 @@ Certificate:
 ca/intermediate/public/intermediate.cert.pem: OK
 ```
 
+---
+
+## 6. Item 4 — Isolamento Offline da Chave Privada da CA Raiz
+
+### 6.1. Comandos Executados
+
+```bash
+mkdir -p ../cartorio-norte-root-ca-offline
+chmod 700 ../cartorio-norte-root-ca-offline
+mv ca/root/private/ca.key.pem ../cartorio-norte-root-ca-offline/ca.key.pem
+chmod 400 ../cartorio-norte-root-ca-offline/ca.key.pem
+
+stat -c '%a %n' ../cartorio-norte-root-ca-offline ../cartorio-norte-root-ca-offline/ca.key.pem
+find servidor/ ca/ -name "*ca.key*"
+openssl verify -CAfile ca/root/public/ca.cert.pem ca/intermediate/public/intermediate.cert.pem
+git ls-files
+```
+
+### 6.2. Evidência
+
+```text
+700 ../cartorio-norte-root-ca-offline
+400 ../cartorio-norte-root-ca-offline/ca.key.pem
+--- find ca.key in repo ---
+(Retorno vazio - chave da CA Raiz ausente de servidor/ e ca/)
+--- openssl verify ---
+ca/intermediate/public/intermediate.cert.pem: OK
+--- git ls-files audit ---
+.gitignore
+README.md
+app/.gitkeep
+ca/intermediate/openssl.cnf
+ca/intermediate/public/intermediate.cert.pem
+ca/root/openssl.cnf
+ca/root/public/ca.cert.pem
+caderno/etapa-01.md
+caderno/etapa-02.md
+servidor/.gitkeep
+```
+
+---
+
+## 7. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+1. **Conformidade com a Ficha 04 e RFC 5280:** Ambos os certificados utilizam exclusivamente **ECDSA P-256** (`prime256v1`) com assinatura `ecdsa-with-SHA256`, respeitando as validades decrescentes exigidas (**8 anos** para a CA Raiz: `08/12/2026` a `08/12/2034`; **4 anos** para a CA Intermediária: `08/12/2026` a `08/12/2030`).
+2. **Restrições Criptográficas de Cadeia:** A CA Raiz possui `CA:TRUE` e uso crítico `Certificate Sign, CRL Sign` (`keyCertSign`, `cRLSign`). A CA Intermediária foi assinada com `copy_extensions = none` aplicando `CA:TRUE, pathlen:0` e `Certificate Sign, CRL Sign`, impedindo tecnicamente que emita novas sub-CAs e limitando o raio de impacto caso seja comprometida.
+3. **Validação da Cadeia e Isolamento Offline:** `openssl verify` confirmou a confiança entre a Raiz e a Intermediária (`OK`, com `Authority Key Identifier` da Intermediária casando exatamente com o `Subject Key Identifier` da Raiz: `F6:05:96:...`). A chave privada da Raiz foi isolada fora do repositório e fora de `servidor/` (`../cartorio-norte-root-ca-offline/ca.key.pem`, permissões `700`/`400`), e a auditoria do Git comprovou zero chaves privadas ou senhas versionadas.
+4. **Critério de Verificação da Etapa 2:** Atendido integralmente (`openssl x509 -text` exibe todas as extensões e `openssl verify` valida a intermediária), habilitando o avanço seguro para a **Etapa 3 (Certificados de Servidor e Cliente)**.
+
+
 
 
