@@ -53,3 +53,10 @@ subjectAltName         = @server_alt_names
 DNS.1 = docs.cartorio-norte.lab
 DNS.2 = docs-int.cartorio-norte.lab
 IP.1  = fd00::20
+
+[ client_cert ]
+basicConstraints       = critical, CA:FALSE
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid,issuer:always
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = clientAuth

@@ -128,3 +128,109 @@ PUBKEY MATCH: OK
 ca/intermediate/public/server.cert.pem: OK
 ```
 
+---
+
+## 4. Item 2 — Certificado de Cliente mTLS (ECDSA P-256, 14 dias, `clientAuth`, PKCS#12)
+
+### 4.1. Comandos Executados
+
+```bash
+mkdir -p ca/client/{private,csr}
+chmod 700 ca/client/private
+
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 \
+  -out ca/client/private/admin.key.pem
+chmod 400 ca/client/private/admin.key.pem
+
+openssl req -new -sha256 \
+  -key ca/client/private/admin.key.pem \
+  -subj "/C=BR/ST=MT/L=Cuiaba/O=Cartorio Norte/OU=Administracao/CN=admin.docs.cartorio-norte.lab" \
+  -out ca/client/csr/admin.csr.pem
+
+openssl ca -config ca/intermediate/openssl.cnf \
+  -extensions client_cert -days 14 -notext -md sha256 \
+  -in ca/client/csr/admin.csr.pem \
+  -out ca/intermediate/public/admin.cert.pem
+chmod 444 ca/intermediate/public/admin.cert.pem
+
+openssl pkcs12 -export \
+  -inkey ca/client/private/admin.key.pem \
+  -in ca/intermediate/public/admin.cert.pem \
+  -certfile ca/intermediate/public/intermediate.cert.pem \
+  -name "Admin Cartorio Norte (mTLS)" \
+  -out ca/client/private/admin.p12
+chmod 400 ca/client/private/admin.p12
+
+stat -c '%a %n' ca/client/private/admin.key.pem ca/client/private/admin.p12 ca/intermediate/public/admin.cert.pem
+openssl pkcs12 -info -nokeys -noout -in ca/client/private/admin.p12
+openssl x509 -noout -text -in ca/intermediate/public/admin.cert.pem
+diff <(openssl pkey -in ca/client/private/admin.key.pem -pubout) <(openssl x509 -in ca/intermediate/public/admin.cert.pem -pubkey -noout)
+openssl verify -CAfile ca/root/public/ca.cert.pem -untrusted ca/intermediate/public/intermediate.cert.pem ca/intermediate/public/admin.cert.pem
+```
+
+### 4.2. Evidência
+
+#### Pacote PKCS#12 (`.p12`) Protegido por Senha
+
+```text
+400 ca/client/private/admin.key.pem
+400 ca/client/private/admin.p12
+Enter Import Password: [REDACTED]
+MAC: sha256, Iteration 2048
+MAC length: 32, salt length: 8
+PKCS7 Encrypted data: PBES2, PBKDF2, AES-256-CBC, Iteration 2048, PRF hmacWithSHA256
+Certificate bag
+Certificate bag
+PKCS7 Data
+Shrouded Keybag: PBES2, PBKDF2, AES-256-CBC, Iteration 2048, PRF hmacWithSHA256
+```
+
+#### Certificado de Cliente Emitido e Validação da Cadeia
+
+```text
+444 ca/intermediate/public/admin.cert.pem
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 4097 (0x1001)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+        Validity
+            Not Before: Dec  8 21:41:42 2026 GMT
+            Not After : Dec 22 21:41:42 2026 GMT
+        Subject: C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Administracao, CN=admin.docs.cartorio-norte.lab
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:85:e9:ce:05:46:dc:cf:6f:32:07:a7:bc:0d:53:
+                    25:1d:b2:03:4d:fd:e0:71:c6:b9:7d:4c:3b:62:ad:
+                    ca:3c:91:4d:ad:61:f6:71:15:ab:39:b5:85:15:00:
+                    8f:54:54:3d:22:f9:82:e6:88:de:d5:81:8d:25:d3:
+                    f5:b9:a9:07:44
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:FALSE
+            X509v3 Subject Key Identifier: 
+                AF:92:BB:42:22:8D:0D:79:92:8E:C2:4C:9D:7A:09:6E:1B:EB:E6:39
+            X509v3 Authority Key Identifier: 
+                keyid:EB:BF:54:8E:ED:1E:27:BA:04:1F:DB:CB:EC:84:D0:2F:11:75:95:6A
+                DirName:/C=BR/ST=MT/L=Cuiaba/O=Cartorio Norte/OU=PKI/CN=Cartorio Norte Root CA
+                serial:10:00
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                TLS Web Client Authentication
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:46:02:21:00:df:99:be:65:fb:24:c2:5c:5f:89:cb:12:91:
+        9a:4c:42:5f:ef:bd:2d:e3:fd:50:7f:96:73:3d:0a:d7:fa:09:
+        6c:02:21:00:a6:44:79:24:20:c2:90:5d:96:16:b9:da:09:ca:
+        f6:e2:ac:ad:8c:57:41:c6:ec:16:71:2f:e4:48:69:57:7e:b2
+CLIENT PUBKEY MATCH: OK
+ca/intermediate/public/admin.cert.pem: OK
+```
+
+
