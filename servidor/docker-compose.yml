@@ -1,0 +1,16 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: cartorio-norte-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../ca/intermediate/public/server.chain.pem:/etc/nginx/certs/server.chain.pem:ro
+      - ../ca/server/private/server.key.pem:/etc/nginx/certs/server.key.pem:ro
+      - ../ca/intermediate/public/ca-chain.cert.pem:/etc/nginx/certs/ca-chain.cert.pem:ro
+      - ../ca/intermediate/public/ca-bundle.crl.pem:/etc/nginx/certs/ca-bundle.crl.pem:ro
+      - ../ca/intermediate/public/intermediate.crl:/usr/share/nginx/crl/intermediate.crl:ro
+    restart: unless-stopped
