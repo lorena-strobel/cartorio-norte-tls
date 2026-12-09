@@ -5,6 +5,9 @@ Etapa 6: Cadastro e login usando Argon2id calibrado no hardware da equipe
 Etapa 7: Sessão segura em cookie (Secure, HttpOnly, SameSite, expiração)
          com token (usuário + expiração) assinado via HMAC-SHA-256 e
          verificado em tempo constante com hmac.compare_digest.
+Etapa 8: Dados em repouso com Envelope Encryption (DEK aleatória de 256 bits
+         por arquivo + AES-256-GCM com nonce único + DEK cifrada com KEK
+         externa fora do repositório; verificação da tag antes do download).
 """
 
 import base64
@@ -14,16 +17,21 @@ import json
 import os
 import sqlite3
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import Cookie, FastAPI, Header, HTTPException, Response, status
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import Cookie, FastAPI, File, Header, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
 
 # --- 1. Configurações (Ficha 04 + Contrato INTEGRACAO.md) ---
 DB_PATH = Path(os.getenv("DATABASE_PATH", "app/cartorio.db"))
+STORAGE_DIR = Path(os.getenv("STORAGE_DIR", "app/storage"))
+
 ARGON2_MEMORY_KIB = int(os.getenv("ARGON2_MEMORY_KIB", str(512 * 1024)))  # 512 MiB = 524288 KiB
 ARGON2_TIME_COST = int(os.getenv("ARGON2_TIME_COST", "2"))
 ARGON2_PARALLELISM = int(os.getenv("ARGON2_PARALLELISM", "2"))
@@ -56,6 +64,7 @@ def conectar_banco() -> sqlite3.Connection:
 
 
 def inicializar_banco() -> None:
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
     with conectar_banco() as conn:
         conn.execute(
             """
@@ -63,6 +72,21 @@ def inicializar_banco() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS files (
+                file_id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                storage_path TEXT NOT NULL,
+                dek_nonce_hex TEXT NOT NULL,
+                encrypted_dek_hex TEXT NOT NULL,
+                file_nonce_hex TEXT NOT NULL,
+                created_at TEXT NOT NULL
             )
             """
         )
@@ -145,7 +169,75 @@ def validar_token_sessao(token: str) -> dict[str, object]:
     return {"username": username, "exp": exp}
 
 
-# --- 4. Aplicação FastAPI (porta padrão 8000 conforme INTEGRACAO.md) ---
+def exigir_sessao(session_token: str | None) -> dict[str, object]:
+    if not session_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sessão ausente. Faça login primeiro.",
+        )
+    return validar_token_sessao(session_token)
+
+
+# --- 4. Cifragem em Repouso — Envelope Encryption com AES-256-GCM (Etapa 8) ---
+def obter_kek() -> bytes:
+    """Lê a chave mestra (KEK, 256 bits) fora do repositório via MASTER_KEK_PATH ou MASTER_KEK_HEX."""
+    kek_path = os.getenv("MASTER_KEK_PATH", "").strip()
+    kek_hex = os.getenv("MASTER_KEK_HEX", "").strip()
+
+    if kek_path:
+        caminho = Path(kek_path)
+        if not caminho.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Arquivo da chave mestra (MASTER_KEK_PATH) não encontrado.",
+            )
+        bruto = caminho.read_bytes()
+        if len(bruto) == 32:
+            return bruto
+        try:
+            kek = bytes.fromhex(bruto.decode("utf-8").strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Formato inválido na chave mestra (use 32 bytes brutos ou 64 caracteres hex).",
+            )
+        if len(kek) != 32:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="A chave mestra (KEK) deve ter exatamente 256 bits (32 bytes).",
+            )
+        return kek
+
+    if kek_hex:
+        try:
+            kek = bytes.fromhex(kek_hex)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="MASTER_KEK_HEX deve conter 64 caracteres hexadecimais (256 bits).",
+            )
+        if len(kek) != 32:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="MASTER_KEK_HEX deve ter exatamente 256 bits (64 caracteres hex).",
+            )
+        return kek
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Chave mestra não configurada. Defina MASTER_KEK_PATH ou MASTER_KEK_HEX.",
+    )
+
+
+def kek_configurada() -> bool:
+    try:
+        obter_kek()
+        return True
+    except HTTPException:
+        return False
+
+
+# --- 5. Aplicação FastAPI (porta padrão 8000 conforme INTEGRACAO.md) ---
 app = FastAPI(title="Cartório Norte — Portal de Documentos")
 
 
@@ -183,6 +275,11 @@ def health() -> dict[str, object]:
             "samesite": "lax",
             "ttl_seconds": SESSION_TTL_SECONDS,
             "hmac_configurado": len(os.getenv("HMAC_SECRET_KEY", "").strip()) >= 32,
+        },
+        "armazenamento": {
+            "algoritmo": "AES-256-GCM (Envelope Encryption)",
+            "storage_dir": str(STORAGE_DIR),
+            "kek_configurada": kek_configurada(),
         },
     }
 
@@ -266,13 +363,7 @@ def login(dados: Credenciais, response: Response) -> dict[str, object]:
 @app.get("/me")
 def me(session_token: str | None = Cookie(default=None)) -> dict[str, object]:
     """Rota protegida por sessão: valida o cookie assinado com HMAC-SHA-256."""
-    if not session_token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Sessão ausente. Faça login primeiro.",
-        )
-
-    dados_sessao = validar_token_sessao(session_token)
+    dados_sessao = exigir_sessao(session_token)
     return {
         "autenticado": True,
         "username": dados_sessao["username"],
@@ -288,6 +379,152 @@ def logout(response: Response) -> dict[str, str]:
     """Encerra a sessão removendo o cookie do cliente."""
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     return {"mensagem": "Logout realizado com sucesso."}
+
+
+@app.post("/upload", status_code=status.HTTP_201_CREATED)
+async def upload(
+    file: UploadFile = File(...),
+    session_token: str | None = Cookie(default=None),
+) -> dict[str, object]:
+    """Cifra o arquivo em repouso usando DEK aleatória de 256 bits + AES-256-GCM + KEK externa."""
+    sessao = exigir_sessao(session_token)
+    kek = obter_kek()
+    conteudo = await file.read()
+
+    if not conteudo:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Arquivo vazio não permitido.",
+        )
+
+    file_id = str(uuid.uuid4())
+    aad = file_id.encode("utf-8")
+
+    # 1. Gera DEK aleatória de 256 bits exclusiva para este arquivo
+    dek = AESGCM.generate_key(bit_length=256)
+
+    # 2. Cifra o arquivo com AES-256-GCM usando nonce novo de 12 bytes (retorna ciphertext + tag de 16 bytes)
+    file_nonce = os.urandom(12)
+    cifrado_com_tag = AESGCM(dek).encrypt(file_nonce, conteudo, aad)
+
+    # Grava em disco: nonce (12 B) + texto cifrado + tag (16 B)
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    storage_path = STORAGE_DIR / f"{file_id}.enc"
+    storage_path.write_bytes(file_nonce + cifrado_com_tag)
+
+    # 3. Cifra a DEK com a chave mestra externa (KEK) usando nonce próprio de 12 bytes
+    dek_nonce = os.urandom(12)
+    dek_cifrada = AESGCM(kek).encrypt(dek_nonce, dek, aad)
+
+    filename = Path(file.filename or "documento.bin").name
+    content_type = file.content_type or "application/octet-stream"
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    with conectar_banco() as conn:
+        conn.execute(
+            """
+            INSERT INTO files (
+                file_id, owner, filename, content_type, storage_path,
+                dek_nonce_hex, encrypted_dek_hex, file_nonce_hex, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                file_id,
+                str(sessao["username"]),
+                filename,
+                content_type,
+                storage_path.as_posix(),
+                dek_nonce.hex(),
+                dek_cifrada.hex(),
+                file_nonce.hex(),
+                created_at,
+            ),
+        )
+        conn.commit()
+
+    return {
+        "mensagem": "Arquivo cifrado e armazenado com sucesso.",
+        "file_id": file_id,
+        "filename": filename,
+        "storage_path": storage_path.as_posix(),
+        "algoritmo": "AES-256-GCM",
+        "tamanho_original_bytes": len(conteudo),
+        "tamanho_em_disco_bytes": len(file_nonce) + len(cifrado_com_tag),
+    }
+
+
+@app.get("/download/{file_id}")
+def download(
+    file_id: str,
+    session_token: str | None = Cookie(default=None),
+) -> Response:
+    """Decifra a DEK com a KEK e verifica a tag AEAD ANTES de entregar qualquer byte."""
+    sessao = exigir_sessao(session_token)
+    kek = obter_kek()
+
+    with conectar_banco() as conn:
+        registro = conn.execute(
+            "SELECT * FROM files WHERE file_id = ?",
+            (file_id,),
+        ).fetchone()
+
+    if registro is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Arquivo não encontrado.",
+        )
+
+    if registro["owner"] != str(sessao["username"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sem permissão para acessar este arquivo.",
+        )
+
+    storage_path = Path(registro["storage_path"])
+    if not storage_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Objeto cifrado ausente no disco.",
+        )
+
+    dados_disco = storage_path.read_bytes()
+    if len(dados_disco) < 12 + 16:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Falha de integridade: arquivo cifrado truncado.",
+        )
+
+    aad = file_id.encode("utf-8")
+    file_nonce = dados_disco[:12]
+    cifrado_com_tag = dados_disco[12:]
+
+    # 1. Recupera a DEK decifrando-a com a KEK externa
+    try:
+        dek = AESGCM(kek).decrypt(
+            bytes.fromhex(registro["dek_nonce_hex"]),
+            bytes.fromhex(registro["encrypted_dek_hex"]),
+            aad,
+        )
+    except InvalidTag:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Falha de integridade: DEK adulterada ou KEK incompatível.",
+        )
+
+    # 2. Verifica a tag AEAD do arquivo ANTES de entregar qualquer byte ao cliente
+    try:
+        plaintext = AESGCM(dek).decrypt(file_nonce, cifrado_com_tag, aad)
+    except InvalidTag:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Falha de integridade: arquivo adulterado ou corrompido em disco (tag AEAD inválida).",
+        )
+
+    return Response(
+        content=plaintext,
+        media_type=registro["content_type"],
+        headers={"Content-Disposition": f'attachment; filename="{registro["filename"]}"'},
+    )
 
 
 @app.get("/admin")
