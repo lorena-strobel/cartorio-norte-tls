@@ -138,3 +138,102 @@ TLSv1.3
  x1301   TLS_AES_128_GCM_SHA256            ECDH 253   AESGCM      128      TLS_AES_128_GCM_SHA256
 ```
 
+---
+
+## 4. Correção e Reteste (`testssl.sh` Depois e `openssl s_client`)
+
+### 4.1. Comandos de Correção e Reteste
+
+```bash
+# 1. Restaurar servidor/nginx.conf exatamente ao estado seguro de main e recriar Nginx
+git checkout main -- servidor/nginx.conf
+docker compose -f servidor/docker-compose.yml up -d --force-recreate nginx
+
+# 2. Comprovar recusa de TLS 1.0, 1.1, 1.2 e curva P-256; aceitação apenas de TLS 1.3 + X25519
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1 -cipher 'ALL:@SECLEVEL=0' </dev/null
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1_1 -cipher 'ALL:@SECLEVEL=0' </dev/null
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1_2 </dev/null
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1_3 -groups P-256 </dev/null
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -tls1_3 -groups X25519 </dev/null
+
+# 3. Reteste testssl.sh DEPOIS da correção
+NGINX_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' cartorio-norte-nginx)
+docker run --rm --network servidor_default \
+  --add-host "docs.cartorio-norte.lab:${NGINX_IP}" \
+  -v "$PWD/ca/root/public/ca.cert.pem:/ca.pem:ro" \
+  drwetter/testssl.sh:3.2 --color 0 --quiet --add-ca /ca.pem \
+  --protocols --cipher-per-proto --beast --lucky13 --server-defaults \
+  https://docs.cartorio-norte.lab:443
+
+# 4. Sanity check das rotas HTTP/mTLS
+curl -sS -o /dev/null -w "ROOT_HTTP=%{http_code}\n" --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/
+curl -sS -o /dev/null -w "ADMIN_NO_CERT_HTTP=%{http_code}\n" --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/admin
+curl -sS -o /dev/null -w "ADMIN_MTLS_1008_HTTP=%{http_code}\n" --cacert ca/root/public/ca.cert.pem --cert ca/intermediate/public/admin.cert.pem --key ca/client/private/admin.key.pem https://docs.cartorio-norte.lab/admin
+```
+
+### 4.2. Evidência — `openssl s_client`, `curl` e `testssl.sh` DEPOIS da Correção
+
+```text
+=== openssl s_client DEPOIS ===
+-tls1   (-cipher ALL:@SECLEVEL=0) -> tlsv1 alert protocol version (SSL alert number 70) | Cipher is (NONE)
+-tls1_1 (-cipher ALL:@SECLEVEL=0) -> tlsv1 alert protocol version (SSL alert number 70) | Cipher is (NONE)
+-tls1_2                           -> tlsv1 alert protocol version (SSL alert number 70) | Cipher is (NONE)
+-tls1_3 -groups P-256             -> ssl/tls alert handshake failure (SSL alert number 40) | Cipher is (NONE)
+-tls1_3 -groups X25519            -> New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384 | Verify return code: 0 (ok)
+
+=== SANITY CURL ===
+ROOT_HTTP=200
+ADMIN_NO_CERT_HTTP=403
+ADMIN_MTLS_1008_HTTP=200
+
+=== testssl.sh DEPOIS (03:02:25 GMT) ===
+ docs.cartorio-norte.lab:443 appeared to support TLS 1.3 ONLY.
+
+ SSLv2      not offered (OK)
+ SSLv3      not offered (OK)
+ TLS 1      not offered
+ TLS 1.1    not offered
+ TLS 1.2    not offered
+ TLS 1.3    offered (OK): final
+
+ Signature Algorithm          ECDSA with SHA256
+ Server key size              EC 256 bits (curve P-256)
+ subjectAltName (SAN)         docs.cartorio-norte.lab
+                              docs-int.cartorio-norte.lab FD00:0:0:0:0:0:0:20
+ Trust (hostname)             Ok via SAN and CN (same w/o SNI)
+ Chain of trust               Ok
+ Certificate Revocation List  http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+
+ BEAST (CVE-2011-3389)                     not vulnerable (OK), no SSL3 or TLS1
+ LUCKY13 (CVE-2013-0169), experimental     not vulnerable (OK)
+
+TLSv1.3
+ x1302   TLS_AES_256_GCM_SHA384            ECDH 253   AESGCM      256      TLS_AES_256_GCM_SHA384
+ x1303   TLS_CHACHA20_POLY1305_SHA256      ECDH 253   ChaCha20    256      TLS_CHACHA20_POLY1305_SHA256
+ x1301   TLS_AES_128_GCM_SHA256            ECDH 253   AESGCM      128      TLS_AES_128_GCM_SHA256
+```
+
+### 4.3. Quadro Comparativo (`testssl.sh`: Antes × Durante × Depois)
+
+| Item Auditado | Antes (Baseline) | Durante a Falha 4 | Depois (Correção) |
+| :--- | :---: | :---: | :---: |
+| **TLS 1.0** | `not offered` | **`offered (deprecated)`** (CBC/SHA-1) | `not offered` |
+| **TLS 1.1** | `not offered` | **`offered (deprecated)`** (CBC/SHA-1) | `not offered` |
+| **TLS 1.2** | `not offered` | **`offered`** (4 suítes CBC) | `not offered` |
+| **TLS 1.3 (3 suítes AEAD Ficha 04)** | `offered (OK)` | `offered (OK)` | `offered (OK)` |
+| **Curvas ECDH** | Somente `X25519` (`253 bits`) | `X25519` + `P-256` (`256 bits`) | Somente `X25519` (`253 bits`) |
+| **BEAST (CVE-2011-3389)** | `not vulnerable (OK)` | **`VULNERABLE`** (TLS 1.0 CBC) | `not vulnerable (OK)` |
+| **LUCKY13 (CVE-2013-0169)** | `not vulnerable (OK)` | **`potentially VULNERABLE`** (CBC) | `not vulnerable (OK)` |
+| **`openssl s_client -tls1/-tls1_1/-tls1_2`** | Recusado (`alert 70`) | **Aceito (`Verify: 0`)** | Recusado (`alert 70`) |
+
+---
+
+## 5. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+
+1. **Impacto real de protocolos legados e cifras CBC:** Habilitar temporariamente TLS 1.0, TLS 1.1 e TLS 1.2 com suítes CBC (`ECDHE-ECDSA-AES{128,256}-SHA*`) expôs o servidor imediatamente a protocolos obsoletos (RFC 8996) e a superfícies clássicas de ataques de padding/IV em modo CBC (**BEAST / CVE-2011-3389** e **LUCKY13 / CVE-2013-0169**), detectados de forma objetiva pelo `testssl.sh` e confirmados via handshakes reais no `openssl s_client`.
+2. **Por que o TLS 1.3 exclusivo da Ficha 04 elimina essa classe de falha por projeto:** O TLS 1.3 (RFC 8446) remove completamente modos CBC e construção *MAC-then-Encrypt*, restringindo a negociação exclusivamente a cifras **AEAD** (`AES-GCM` e `ChaCha20-Poly1305`) com *Forward Secrecy* obrigatória (`X25519`).
+3. **Retorno integral ao estado seguro:** Após restaurar `servidor/nginx.conf` de `main` e recriar o contêiner Nginx, o `testssl.sh` voltou a confirmar **TLS 1.3 exclusivo**, zero desvios da Ficha 04, zero vulnerabilidades CBC e recusa de TLS 1.0, 1.1, 1.2 e curva `P-256`, mantendo `/` (`200`), `/admin` sem certificado (`403`) e `/admin` com mTLS `serial=1008` (`200`) operacionais.
+
+
