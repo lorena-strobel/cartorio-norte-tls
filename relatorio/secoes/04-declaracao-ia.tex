@@ -1,0 +1,29 @@
+\chapter{DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL E ANÁLISE CRÍTICA}
+\label{sec:ia}
+
+Em conformidade com a Seção 8 do enunciado oficial da disciplina, declara-se que ferramentas de inteligência artificial generativa (Google Gemini / agente de apoio em linha de comando) foram utilizadas pela dupla exclusivamente como \textbf{apoio conceitual, planejamento de divisão de trilhas, revisão de configurações e estruturação editorial em LaTeX}. Conforme as regras estabelecidas, \textbf{nenhuma evidência foi gerada, simulada ou fabricada por IA}: todas as chaves privadas, certificados, listas de revogação, benchmarks Argon2id, auditorias \code{testssl.sh}, capturas do navegador Firefox, capturas do Wireshark e testes das sete falhas foram executados integralmente nas máquinas reais da dupla, com senhas e chaves privadas sempre isoladas fora do histórico Git e da conversa com a IA.
+
+\section{Principais Prompts Utilizados}
+\label{sec:ia-prompts}
+
+O uso de IA concentrou-se em quatro momentos representativos do ciclo de trabalho:
+\begin{alineas}
+  \item \textbf{Planejamento e alinhamento ao enunciado:} solicitação de leitura do PDF oficial para modelar a divisão paralela de tarefas entre a Trilha A (PKI/TLS/Nginx) e a Trilha B (FastAPI/Argon2id/HMAC/AEAD) e criar regras locais de escopo estrito à Ficha 04;
+  \item \textbf{Modelagem passo a passo da Parte 1:} pedidos de revisão de arquivos \code{openssl.cnf}, contrato de integração entre Nginx e FastAPI (\code{INTEGRACAO.md}) e auditoria de higiene do \code{.gitignore} antes de cada commit;
+  \item \textbf{Planejamento e auditoria da Parte 2:} estruturação de planos de execução isolados por branch (\code{falha-1} a \code{falha-7}) respeitando o ciclo hipótese prévia $\rightarrow$ execução $\rightarrow$ evidência $\rightarrow$ correção $\rightarrow$ reteste;
+  \item \textbf{Diagramação do relatório final:} organização normativa em LaTeX (perfil ABNT NBR 10719:2015) a partir das evidências reais já consolidadas em \code{caderno/}.
+\end{alineas}
+
+\section{Análise Crítica: Onde a IA Errou ou Divergiu da Prática}
+\label{sec:ia-critica}
+
+A execução prática nas máquinas reais revelou quatro limitações concretas em que previsões ou recomendações iniciais da IA falharam ou precisaram ser corrigidas pela verificação empírica da dupla:
+
+\begin{enumerate}[leftmargin=1.4cm,itemsep=4pt,topsep=4pt]
+  \item \textbf{Sugestão inicial de servidor web (Caddy versus Nginx):} no planejamento preliminar, sugeriu-se o Caddy como alternativa igualmente simples ao Nginx. Ao confrontar o requisito da Etapa 4 (validação de CRL em \code{/admin}) e da Falha 4 (habilitar temporariamente TLS 1.0 e 1.1 com CBC), constatou-se que o Caddy 2 não oferece checagem de CRL nativa sem compilação customizada (\code{xcaddy}) e removeu o suporte a TLS 1.0/1.1, exigindo a definição definitiva pelo \textbf{Nginx} em Docker;
+  \item \textbf{Divergência de código de erro na Falha 2 (\code{error 24} previsto versus \code{error 92} real):} ao formular a hipótese da Falha 2, antecipou-se que o OpenSSL rejeitaria a intermediária sem \code{keyUsage} com \code{error 24} (\textit{invalid CA certificate}). Na execução real com OpenSSL 3.5.5 e Python 3.14, o código efetivamente retornado foi o mais específico \textbf{\code{error 92}} (\textit{CA cert does not include key usage extension}), introduzido em versões recentes do OpenSSL 3.x;
+  \item \textbf{Falha do \code{nginx -s reload} na Falha 3 por cache de arquivo único no Docker Desktop (\code{virtiofs}):} o plano inicial previu que sobrescrever \code{ca-bundle.crl.pem} no lugar (\textit{in-place}) preservaria o \textit{inode} e permitiria recarga imediata via \code{nginx -s reload}. Na prática real sob Docker Desktop, quando a CRL cresceu de 966 para 1015 bytes, o driver \code{virtiofs} manteve o tamanho antigo em cache dentro do contêiner e truncou o arquivo PEM (\code{bad end line}), obrigando o uso de \code{docker compose up -d --force-recreate nginx} e inspirando a mesma precaução na Falha 4;
+  \item \textbf{Requisitos ocultos do OpenSSL 3.5.9 (Etapa 5 e Falha 4):} na Etapa 5, o Nginx recusou inicialmente validar clientes mTLS enquanto não foi emitida uma CRL também para a CA Raiz (\code{ca.crl.pem} concatenada em \code{ca-bundle.crl.pem}), devido à flag \code{X509\_V\_FLAG\_CRL\_CHECK\_ALL}. De modo análogo, na Falha 4, apenas listar \code{TLSv1 TLSv1.1} no \code{nginx.conf} não bastava no OpenSSL 3.5.9 com certificado ECDSA P-256: foi necessário combinar \code{@SECLEVEL=0}, curva \code{prime256v1} e suítes \code{ECDHE-ECDSA-*}.
+\end{enumerate}
+
+Esses desvios reforçam a lição central da disciplina: ferramentas de IA aceleram a organização e o raciocínio conceitual, mas jamais substituem a execução experimental, a leitura crítica de logs e a validação em ambiente real.

@@ -1,0 +1,233 @@
+\chapter{LABORATÓRIO DE FALHAS CONTROLADAS (PARTE 2)}
+\label{sec:falhas}
+
+A segunda metade do projeto submeteu a arquitetura estável (\code{v1.0-parte1}) a \textbf{sete experimentos de falha controlada}, injetando exatamente \textbf{uma falha por vez} em ramificações Git isoladas (\code{falha-1} a \code{falha-7}). Cada experimento obedeceu ao ciclo científico obrigatório definido pelo enunciado: \textit{hipótese escrita antes da execução $\rightarrow$ injeção controlada $\rightarrow$ coleta de evidência real $\rightarrow$ correção $\rightarrow$ reteste}. Ao final de cada falha de infraestrutura, o servidor foi devolvido integralmente ao estado seguro da Ficha 04.
+
+\section{Falha 1 -- Certificado Expirado e Domínio Divergente (SAN)}
+\label{sec:falha1}
+
+\textbf{Por que a proteção existe:} um certificado digital só deve ser aceito dentro do seu prazo de validade (limitando o uso de credenciais antigas) e apenas para o endereço exato acessado pelo usuário (evitando que o dono de um site legítimo se passe por outro).
+
+\textbf{Experimento e evidências:} a partir da CA Intermediária confiável, foram emitidos dois certificados defeituosos e servidos temporariamente no Nginx: no \textbf{Cenário 1A}, um certificado já vencido (\code{serial=1006}, válido apenas entre 08/12/2026~21:00Z e 09/12/2026~21:00Z); no \textbf{Cenário 1B}, um certificado dentro do prazo de 60 dias (\code{serial=1007}), porém com SAN incompatível (\code{DNS:outro-dominio.cartorio-norte.lab}, omitindo \code{docs.cartorio-norte.lab}). O Quadro~\ref{qua:falha1} compara o comportamento real de três clientes distintos.
+
+\begin{quadro}[htbp]
+  \centering
+  \caption{Comportamento comparado de três clientes TLS na Falha 1 (certificado expirado e SAN errado)}
+  \label{qua:falha1}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{3.1cm}YY@{}}
+    \toprule
+    \textbf{Cliente} & \textbf{Cenário 1A -- Expirado (\code{serial=1006})} & \textbf{Cenário 1B -- SAN errado (\code{serial=1007})} \\
+    \midrule
+    \code{openssl s\_client} & Conclui inspeção reportando \code{Verify return code: 10 (certificate has expired)}. & Sem \code{-verify\_hostname}: retorna \code{0 (ok)} (não checa SAN por padrão); com a flag: \code{62 (hostname mismatch)}. \\
+    \code{curl 8.18.0} & Aborta com \code{curl: (60) certificate has expired (10)}. & Aborta com \code{curl: (60) no alternative certificate subject name matches}. \\
+    \textbf{Firefox} & Bloqueia com \textit{Peer's Certificate has expired}; \textbf{HSTS impede botão de exceção}. & Bloqueia com \code{SSL\_ERROR\_BAD\_CERT\_DOMAIN}; \textbf{HSTS mantém bloqueio rígido}. \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir de \code{caderno/falha-01.md} (2026).}
+\end{quadro}
+
+Um achado prático marcante foi o efeito combinado com o cabeçalho HSTS configurado na Etapa 5: conforme comprova a Figura~\ref{fig:falha01-firefox}, o Firefox não exibiu a opção ``Aceitar o risco e continuar'', impedindo que um usuário desatento contornasse o erro. Além disso, o Cenário 1B evidenciou que o \code{openssl s\_client} não verifica o nome de domínio a menos que \code{-verify\_hostname} seja passado explicitamente.
+
+\begin{figure}[htbp]
+  \centering
+  \caption{Bloqueio rígido no Firefox com certificado expirado e opção de contorno removida pelo HSTS (Falha 1)}
+  \label{fig:falha01-firefox}
+  \includegraphics[width=0.88\textwidth]{../caderno/img/falha-01-cenario-1a-certificado-expirado.png}
+  \fonte{Elaboração própria -- registro da Falha 1 em \code{caderno/falha-01.md} (2026).}
+\end{figure}
+
+\textbf{Correção e reteste:} ao restaurar \code{server.chain.pem} oficial e recriar o Nginx, todos os clientes voltaram a validar com \code{Verify return code: 0 (ok)}, \code{HTTP 200 OK} e cadeado íntegro no navegador.
+
+\section{Falha 2 -- Intermediária sem \code{pathLen} e sem \code{keyUsage}}
+\label{sec:falha2}
+
+\textbf{Por que a proteção existe:} a RFC 5280 determina que certificados de autoridades certificadoras declarem explicitamente sua autorização para assinar certificados (\code{keyUsage: keyCertSign}) e restrinjam a profundidade da hierarquia (\code{pathlen:0}), impedindo que uma intermediária comprometida crie novas subautoridades em cascata (Cooper et al., 2008).
+
+\textbf{Experimento e evidências:} criou-se uma segunda autoridade intermediária isolada (\code{CN=Cartorio Norte Intermediate CA Sem Restricoes}, \code{serial=1001}) assinada pela CA Raiz \textit{offline} contendo apenas \code{basicConstraints = critical, CA:TRUE}, mas \textbf{omitindo} \code{pathlen:0} e toda a extensão \code{keyUsage}. Um certificado de servidor válido por 60 dias foi emitido por ela e servido no Nginx. Testaram-se \textbf{cinco implementações reais de clientes TLS}, revelando uma divergência crítica sintetizada no Quadro~\ref{qua:falha2}.
+
+\begin{quadro}[htbp]
+  \centering
+  \caption{Divergência de validação entre cinco clientes TLS frente à intermediária sem \code{pathLen} e \code{keyUsage}}
+  \label{qua:falha2}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{4.0cm}L{3.0cm}Y@{}}
+    \toprule
+    \textbf{Cliente / Motor TLS} & \textbf{Resultado} & \textbf{Motivo técnico observado} \\
+    \midrule
+    \code{openssl s\_client} (padrão) & \textbf{Aceitou} (\code{0}) & Sem \code{X509\_V\_FLAG\_X509\_STRICT}, aceita CA com \code{CA:TRUE} quando \code{keyUsage} está ausente. \\
+    \code{curl 8.18.0} & \textbf{Aceitou} (\code{200}) & Utiliza OpenSSL em modo padrão (permissivo para ausência de \code{keyUsage}). \\
+    \code{Node.js v24} & \textbf{Aceitou} (\code{200}) & Motor OpenSSL sem verificação estrita habilitada por padrão. \\
+    \textbf{Firefox} (\code{NSS / mozilla::pkix}) & \textbf{Aceitou} (\code{200}) & Exige \code{CA:TRUE}, mas tolera ausência total da extensão \code{keyUsage} em CA (Figura~\ref{fig:falha02-firefox}). \\
+    \code{openssl s\_client -x509\_strict} & \textbf{Rejeitou} (\code{erro 92}) & Modo estrito RFC 5280 exige \code{keyUsage} com \code{keyCertSign} (\textit{CA cert does not include key usage extension}). \\
+    \textbf{Python 3.14} (\code{ssl} padrão) & \textbf{Rejeitou} (\code{erro 92}) & Ativa \code{VERIFY\_X509\_STRICT} por padrão em \code{ssl.create\_default\_context()}, bloqueando a cadeia. \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir de \code{caderno/falha-02.md} (2026).}
+\end{quadro}
+
+\begin{figure}[htbp]
+  \centering
+  \caption{Visualizador de certificados do Firefox aceitando a cadeia da intermediária sem restrições (Falha 2)}
+  \label{fig:falha02-firefox}
+  \includegraphics[width=0.86\textwidth]{../caderno/img/falha-02-intermediaria-sem-pathlen-e-keyusage-2.png}
+  \fonte{Elaboração própria -- registro da Falha 2 em \code{caderno/falha-02.md} (2026).}
+\end{figure}
+
+O resultado demonstra na prática o perigo de testar infraestrutura apenas em navegadores ou \code{curl}: uma PKI mal emitida pode parecer funcional para usuários humanos enquanto quebra silenciosamente clientes rigorosos (como bibliotecas modernas em Python 3.13+ ou serviços com validação estrita).
+
+\textbf{Correção e reteste:} removeu-se integralmente a intermediária defeituosa (\code{ca/intermediate-falha2/}), restaurou-se a cadeia oficial de \code{main} e todos os cinco clientes -- inclusive \code{openssl -x509\_strict} e Python~3.14 -- passaram a aceitar unanimemente a conexão (\code{Verify: 0} / \code{HTTP 200}).
+
+\section{Falha 3 -- Certificado de Cliente Revogado e Tempo até a Rejeição}
+\label{sec:falha3}
+
+\textbf{Por que a proteção existe:} revogar um certificado administrativo comprometido na autoridade certificadora só interrompe o acesso indevido depois que a nova lista de revogação é gerada, distribuída e efetivamente recarregada no servidor web (Ristić, 2022).
+
+\textbf{Experimento, janela de latência e achado em contêiner:} confirmou-se primeiro o baseline de \code{/admin} retornando \code{200 OK} com o certificado do administrador (\code{serial=1003}). Em seguida, revogou-se \code{serial=1003} por \code{keyCompromise} na CA Intermediária e registrou-se cada marco temporal real em UTC (Tabela~\ref{tab:falha3-tempos}). Mais de três minutos após a revogação no banco da CA (\code{+200,5~s}), o endpoint \code{/admin} \textbf{continuou retornando \code{HTTP 200 OK}}, comprovando a janela de exposição enquanto a CRL antiga permanece em memória no Nginx.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cronologia real medida entre a revogação do certificado administrativo (\code{serial=1003}) e a rejeição em \code{/admin}}
+  \label{tab:falha3-tempos}
+  \reduzida
+  \begin{tabular}{llrl}
+    \toprule
+    \textbf{Marco} & \textbf{Horário UTC} & \textbf{$\Delta t$ acumulado (s)} & \textbf{Estado observado em \code{/admin}} \\
+    \midrule
+    $T_{\text{revoke}}$ (fim de \code{openssl ca -revoke}) & 02:28:06,838 & 0,000 & \code{serial=1003} marcado \code{R} em \code{index.txt} \\
+    $T_{\text{pre\_reload}}$ (teste antes da nova CRL) & 02:31:27,323 & 200,485 & \textbf{\code{HTTP 200 OK}} (ainda aceito em cache) \\
+    $T_{\text{gencrl}}$ (emissão da CRL \code{4098}) & 02:32:42,000 & 275,162 & Nova CRL publicada localmente e na porta \code{:8080} \\
+    $T_{\text{reload}}$ (recriação do Nginx) & 02:34:13,426 & 366,588 & Recarga efetiva de \code{ca-bundle.crl.pem} (1015~B) \\
+    $T_{\text{reject}}$ (1\textordfeminine{} rejeição no loop \code{curl}) & 02:34:14,886 & 368,048 & \textbf{\code{HTTP 400 Bad Request}} (\code{ATTEMPTS=1}) \\
+    \bottomrule
+  \end{tabular}
+  \fonte{Elaboração própria a partir de \code{caderno/falha-03.md} (10/12/2026 UTC).}
+\end{table}
+
+Durante o experimento, emergiu um achado real de engenharia de sistemas: ao tentar apenas \code{nginx -s reload}, o \code{ca-bundle.crl.pem} havia crescido de 966 para 1015 bytes no hospedeiro, mas a montagem de arquivo único do Docker Desktop (\code{virtiofs}) manteve em cache o tamanho antigo (966 bytes) no contêiner, truncando o rodapé PEM (\code{PEM\_read\_bio\_X509\_CRL() failed: bad end line}). Ao recriar o contêiner (\code{docker compose up -d --force-recreate nginx}), a rejeição ocorreu em \textbf{1,460~s} (\code{1460,0~ms}), já na primeira requisição após a subida, resultando no tempo operacional total de \textbf{368,048~s} (6~min~08~s) desde $T_{\text{revoke}}$. Tanto no \code{curl} quanto no Firefox (Figura~\ref{fig:falha03-firefox}), o acesso a \code{/admin} foi bloqueado com \textbf{\code{400 Bad Request -- The SSL certificate error}}, enquanto a rota pública \code{/} seguiu respondendo \code{200 OK}.
+
+\begin{figure}[htbp]
+  \centering
+  \caption{Rejeição do acesso a \code{/admin} no Firefox ao apresentar o certificado de cliente revogado (Falha 3)}
+  \label{fig:falha03-firefox}
+  \includegraphics[width=0.78\textwidth]{../caderno/img/falha-03-admin-revogado.png}
+  \fonte{Elaboração própria -- registro da Falha 3 em \code{caderno/falha-03.md} (2026).}
+\end{figure}
+
+\textbf{Correção realista (RFC 5280) e reteste duplo:} em uma PKI real, um certificado revogado por comprometimento de chave nunca é ``desrevogado''. Assim, manteve-se \code{serial=1003} permanentemente listado na CRL \code{4098} e emitiu-se um \textbf{novo par de chaves ECDSA P-256 e novo certificado administrativo} (\code{serial=1008}, validade de 14 dias, \code{clientAuth}, novo \code{admin.p12}). No reteste duplo, o certificado antigo (\code{1003}) seguiu bloqueado (\code{HTTP 400} / \code{error 23}), enquanto o novo (\code{1008}) restaurou o acesso autenticado (\code{HTTP 200 OK}) no \code{curl} e no Firefox.
+
+\section{Falha 4 -- Versões Antigas de TLS e Suítes Fracas (CBC)}
+\label{sec:falha4}
+
+\textbf{Por que a proteção existe:} versões legadas do protocolo TLS (1.0 e 1.1, formalmente descontinuadas pela IETF) e modos de cifragem em blocos encadeados (\textit{Cipher Block Chaining} -- CBC) combinados a MAC-then-Encrypt expõem conexões a ataques clássicos de oráculo de preenchimento e previsibilidade de vetor de inicialização, como \textbf{BEAST} (CVE-2011-3389) e \textbf{LUCKY13} (CVE-2013-0169). O TLS 1.3 elimina essa classe de vulnerabilidades por projeto ao permitir exclusivamente cifras autenticadas AEAD (Rescorla, 2018; McKay; Cooper, 2019).
+
+\textbf{Experimento e evidências:} após registrar o baseline seguro com \code{drwetter/testssl.sh:3.2}, modificou-se temporariamente \code{servidor/nginx.conf} para aceitar \code{TLSv1 TLSv1.1 TLSv1.2 TLSv1.3}, \code{ssl\_ecdh\_curve X25519:prime256v1} e quatro suítes CBC compatíveis com ECDSA P-256 sob \code{@SECLEVEL=0} (necessário no OpenSSL 3.5.9 para permitir a negociação real de TLS 1.0 e 1.1). O \code{openssl s\_client} concluiu handshakes reais em \code{TLSv1}, \code{TLSv1.1} e \code{TLSv1.2} com \code{ECDHE-ECDSA-AES128-SHA}, e o \code{testssl.sh} detectou imediatamente os desvios, resumidos no Quadro~\ref{qua:falha4}.
+
+\begin{quadro}[htbp]
+  \centering
+  \caption{Auditoria comparativa \code{testssl.sh} na Falha 4: antes, durante o downgrade CBC e depois da restauração}
+  \label{qua:falha4}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{4.0cm}YYY@{}}
+    \toprule
+    \textbf{Item auditado} & \textbf{Antes (Baseline)} & \textbf{Durante a Falha 4} & \textbf{Depois (Correção)} \\
+    \midrule
+    TLS 1.0 e TLS 1.1 & \code{not offered} & \textbf{\code{offered (deprecated)}} (CBC/SHA-1) & \code{not offered} \\
+    TLS 1.2 & \code{not offered} & \textbf{\code{offered}} (4 suítes CBC ECDSA) & \code{not offered} \\
+    TLS 1.3 (3 suítes AEAD) & \code{offered (OK)} & \code{offered (OK)} & \code{offered (OK)} \\
+    Curvas ECDH & Somente \code{X25519} & \code{X25519} + \code{P-256} & Somente \code{X25519} \\
+    BEAST (CVE-2011-3389) & \code{not vulnerable (OK)} & \textbf{\code{VULNERABLE}} (TLS 1.0 CBC) & \code{not vulnerable (OK)} \\
+    LUCKY13 (CVE-2013-0169) & \code{not vulnerable (OK)} & \textbf{\code{potentially VULNERABLE}} & \code{not vulnerable (OK)} \\
+    \code{s\_client -tls1/-1\_1/-1\_2} & Recusado (\code{alert 70}) & \textbf{Aceito (\code{Verify: 0})} & Recusado (\code{alert 70}) \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir de \code{caderno/falha-04.md} (\code{drwetter/testssl.sh:3.2}, 2026).}
+\end{quadro}
+
+\textbf{Correção e reteste:} ao restaurar \code{servidor/nginx.conf} diretamente de \code{main} e recriar o Nginx, o \code{testssl.sh} voltou a apontar exclusivamente \code{TLS 1.3} com \code{X25519}, zero suítes CBC e zero alertas em \code{BEAST}/\code{LUCKY13}, recusando \code{-tls1}, \code{-tls1\_1}, \code{-tls1\_2} (\code{alert 70}) e \code{-tls1\_3 -groups P-256} (\code{alert 40}).
+
+\section{Falha 5 -- Hashes MD5 e SHA-256 sem Sal versus Argon2id}
+\label{sec:falha5}
+
+\textbf{Por que a proteção existe:} funções de hash de uso geral (como MD5 e SHA-256) foram projetadas para serem extremamente rápidas. Quando usadas sem sal para armazenar senhas, permitem que contas com a mesma senha tenham hashes idênticos (facilitando ataques em lote e tabelas pré-calculadas) e que um invasor teste centenas de milhares de senhas por segundo em hardware comum (Aumasson, 2024; Biryukov et al., 2021).
+
+\textbf{Experimento e evidências:} no script isolado \code{falhas/falha05\_dicionario.py}, criou-se uma base sintética de cinco contas (com \code{escrevente1} e \code{escrevente2} compartilhando a mesma senha fictícia) nos três esquemas e executou-se um ataque de dicionário próprio com 50.000 candidatos em MD5 e SHA-256 e amostra controlada de 10 tentativas no Argon2id calibrado. A Tabela~\ref{tab:falha5} apresenta as taxas reais obtidas no hardware da equipe.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Desempenho real do ataque de dicionário: MD5 e SHA-256 sem sal frente ao Argon2id calibrado (Ficha 04)}
+  \label{tab:falha5}
+  \reduzida
+  \begin{tabular}{lclrrr}
+    \toprule
+    \textbf{Esquema} & \textbf{Sal} & \textbf{Mesma senha} & \textbf{Tentativas/s} & \textbf{Quebradas} & \textbf{Est. 1 milhão} \\
+    \midrule
+    MD5 (sem sal) & Não & Hash igual & 374.518,1 & 5/5 (133,5~ms) & 2,67~s \\
+    SHA-256 (sem sal) & Não & Hash igual & 415.364,5 & 5/5 (120,4~ms) & 2,41~s \\
+    \textbf{Argon2id (512~MiB, $t{=}2, p{=}2$)} & \textbf{Sim (16~B)} & \textbf{Hashes distintos} & \textbf{0,3} & \textbf{0/5 (amostra 10)} & \textbf{36,1 dias} \\
+    \bottomrule
+  \end{tabular}
+  \fonte{Elaboração própria a partir de \code{caderno/falha-05.md} (Intel Core i7-1355U com aceleração SHA-NI, 2026).}
+\end{table}
+
+Os números mostram de forma contundente a ordem de grandeza da proteção: o MD5 foi aproximadamente \textbf{1.167.257 vezes} mais rápido e o SHA-256 (acelerado em hardware por instruções Intel SHA-NI) foi \textbf{1.294.563 vezes} mais rápido para o atacante do que o Argon2id da Ficha 04. Além disso, como cada conta no Argon2id possui sal próprio de 16 bytes, atacar as cinco contas exigiria cinco vezes esse esforço ($\approx$ 180 dias para 1 milhão de palavras).
+
+\textbf{Correção e reteste:} auditou-se \code{app/main.py} confirmando uso exclusivo de \code{PasswordHasher(..., type=Type.ID, memory\_cost=524288, time\_cost=2, parallelism=2, salt\_len=16)} para senhas e zero ocorrências de MD5 na aplicação oficial.
+
+\section{Falha 6 -- Reuso de Nonce na Cifragem AEAD (AES-256-GCM)}
+\label{sec:falha6}
+
+\textbf{Por que a proteção existe:} o algoritmo \code{AES-256-GCM} cifra os dados internamente em modo contador (CTR), gerando um fluxo de bytes pseudoaleatório (\textit{keystream} $S$) a partir do par $(\text{chave}, \text{nonce})$ e combinando-o ao texto claro por meio da operação lógica \textbf{OU Exclusivo} (\textit{Exclusive OR} -- XOR). Se a mesma chave e o mesmo nonce forem reutilizados para dois documentos $P_1$ e $P_2$, o fluxo $S$ é idêntico nas duas cifragens e se cancela completamente ao calcular o XOR dos textos cifrados $C_1$ e $C_2$ (Aumasson, 2024):
+\begin{equation}
+  \label{eq:xor-nonce}
+  C_1 \oplus C_2 = (P_1 \oplus S) \oplus (P_2 \oplus S) = P_1 \oplus P_2.
+\end{equation}
+
+Consequentemente, qualquer atacante que conheça apenas um documento público $P_1$ e intercepte $C_1$ e $C_2$ recupera integralmente o documento sigiloso $P_2$ \textbf{sem conhecer a chave secreta}, calculando $P_2 = (C_1 \oplus C_2) \oplus P_1$.
+
+\textbf{Experimento e evidências:} no script controlado \code{falhas/falha06\_nonce\_reuso.py}, fixou-se um nonce constante (\code{000000000000000000000000}) para cifrar dois textos sintéticos de 52 bytes (\code{CERTIDAO-PUBLICA: Protocolo 2026-0001 Cartorio Norte} e \code{ESCRITURA-SECRETA: Valor R\$ 850.000,00 - CPF 000.000}). Desconsiderando a tag GCM final de 16 bytes, a comparação bit a bit confirmou \code{C1 XOR C2 == P1 XOR P2} (\code{06161106...4455}, \code{True}), e o cálculo \code{(C1 XOR C2) XOR P1} recuperou integralmente o texto confidencial $P_2$ sem nenhum acesso à DEK. Além da quebra de confidencialidade, o reuso de nonce no AES-GCM também compromete a autenticidade, pois permite recuperar a subchave interna GHASH (\textit{Forbidden Attack}).
+
+\textbf{Correção e reteste:} ao substituir o nonce fixo por nonces aleatórios independentes (\code{os.urandom(12)} para cada operação), a igualdade da Equação~\ref{eq:xor-nonce} passou a falhar (\code{False}) e a tentativa de recuperação resultou apenas em bytes ininteligíveis. A auditoria em \code{app/main.py} confirmou que todo upload gera simultaneamente nova DEK de 256 bits e novos nonces de 12 bytes.
+
+\section{Falha 7 -- Cookie Desprotegido em HTTP e Forja de Token sem HMAC}
+\label{sec:falha7}
+
+\textbf{Por que a proteção existe:} sem o atributo \code{Secure} e sem transporte HTTPS, o cookie de sessão trafega aberto na rede e pode ser copiado por qualquer observador passivo; sem \code{HttpOnly}, scripts maliciosos no navegador conseguem lê-lo; e sem assinatura criptográfica HMAC, o servidor não consegue saber se o próprio usuário editou o conteúdo do token para assumir a identidade de um administrador.
+
+\textbf{Experimento e evidências:} em \code{falhas/falha07\_app\_vulneravel.py} (executado em HTTP puro na porta \code{8001}), removeram-se as diretivas \code{Secure}, \code{HttpOnly} e \code{SameSite} e desativou-se a assinatura HMAC, codificando a sessão apenas em Base64URL. Em captura real no \textbf{Wireshark} (\code{Pacote 8178}, interface de \textit{loopback}, filtro \code{http \&\& tcp.port == 8001}), o cabeçalho \code{Cookie: session\_token=...} apareceu inteiramente legível em texto claro (Figura~\ref{fig:falha07-wireshark}). Em seguida, ao forjar manualmente o payload Base64URL trocando \code{"sub":"escrevente1"} por \code{"sub":"admin"} (\code{eyJzdWIiOiJhZG1pbiIs...}), o servidor vulnerável respondeu \textbf{\code{HTTP 200 OK}} autenticando o atacante como \code{admin}.
+
+\begin{figure}[htbp]
+  \centering
+  \caption{Captura no Wireshark (Pacote 8178) exibindo o cookie de sessão em texto claro sobre HTTP (Falha 7)}
+  \label{fig:falha07-wireshark}
+  \includegraphics[width=0.92\textwidth]{../caderno/img/falha-07-wireshark-cookie-http.jpg}
+  \fonte{Elaboração própria -- registro da Falha 7 em \code{caderno/falha-07.md} (2026).}
+\end{figure}
+
+\textbf{Correção e reteste:} ao encerrar o servidor vulnerável e enviar exatamente o mesmo token forjado para a aplicação oficial \code{app/main.py} (com \code{HMAC-SHA-256} e \code{hmac.compare\_digest}), a requisição foi imediatamente rejeitada com \textbf{\code{HTTP 401 Unauthorized}}, e o login legítimo voltou a emitir \code{Set-Cookie} assinado contendo \code{HttpOnly}, \code{Secure}, \code{SameSite=lax} e \code{Max-Age=3600} (trafegando cifrado sob TLS 1.3 no Nginx).
+
+\section{Síntese Comparativa das Sete Falhas Controladas}
+\label{sec:sintese-falhas}
+
+O Quadro~\ref{qua:sintese-falhas} consolida, em uma visão única, as sete falhas injetadas, seus sintomas empíricos e a comprovação de retorno ao estado seguro.
+
+\begin{quadro}[htbp]
+  \centering
+  \caption{Síntese comparativa das sete falhas controladas executadas na Parte 2}
+  \label{qua:sintese-falhas}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{2.5cm}L{3.5cm}YY@{}}
+    \toprule
+    \textbf{Falha} & \textbf{Injeção controlada} & \textbf{Evidência real observada} & \textbf{Correção e reteste} \\
+    \midrule
+    1. Expirado e SAN & Cert vencido (\code{1006}) e SAN errado (\code{1007}) & Erros distintos em \code{s\_client}, \code{curl} e Firefox; HSTS bloqueou exceção. & Cadeia oficial restaurada; 3 clientes \code{OK}/\code{200}. \\
+    2. Intermediária livre & CA sem \code{pathlen} e sem \code{keyUsage} & \code{curl}, Node e Firefox aceitaram; Python 3.14 e \code{-x509\_strict} falharam (\code{erro 92}). & Intermediária removida; 5/5 clientes aceitaram cadeia oficial. \\
+    3. Cert revogado & Revogação de \code{1003} + CRL \code{4098} + Nginx & Janela pré-reload (\code{+200,5~s}, \code{200}); pós-recriação: \code{400} em \code{1,460~s} (\code{curl}/Firefox). & \code{1003} mantido bloqueado; novo \code{1008} aceito (\code{200}). \\
+    4. TLS antigo/CBC & TLS 1.0–1.2 + suítes CBC (\code{@SECLEVEL=0}) & \code{testssl.sh} acusou TLS 1.0/1.1 obsoletos, \code{BEAST} e \code{LUCKY13}. & \code{nginx.conf} restaurado; \code{testssl.sh} voltou a TLS 1.3 exclusivo. \\
+    5. Hash sem sal & MD5 e SHA-256 sem sal vs. Argon2id & MD5 (\code{374k/s}) e SHA-256 (\code{415k/s}) > 1,1 milhão$\times$ mais rápidos que Argon2id (\code{0,3/s}). & \code{app/main.py} auditado usando só Argon2id 512~MiB com sal. \\
+    6. Reuso de nonce & Nonce fixo no AES-256-GCM & \code{C1 XOR C2 == P1 XOR P2}; $P_2$ recuperado sem a chave DEK. & Nonces únicos \code{os.urandom(12)} eliminam o ataque (\code{False}). \\
+    7. Sessão aberta & HTTP sem flags + token sem HMAC & Cookie legível no Wireshark; forja como \code{admin} aceita (\code{200}). & App oficial rejeita forja (\code{401}) e restaura HMAC + flags. \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir de \code{caderno/falha-01.md} a \code{caderno/falha-07.md} (2026).}
+\end{quadro}
