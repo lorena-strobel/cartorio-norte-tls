@@ -1,7 +1,26 @@
 services:
+  app:
+    build:
+      context: ..
+      dockerfile: app/Dockerfile
+    container_name: cartorio-norte-app
+    env_file:
+      - .env
+    environment:
+      - DATABASE_PATH=/srv/app/storage/cartorio.db
+      - STORAGE_DIR=/srv/app/storage
+      - MASTER_KEK_PATH=/run/secrets/master.key
+      - COOKIE_SECURE=true
+    volumes:
+      - ../app/storage:/srv/app/storage
+      - ../../cartorio-norte-secrets/master.key:/run/secrets/master.key:ro
+    restart: unless-stopped
+
   nginx:
     image: nginx:alpine
     container_name: cartorio-norte-nginx
+    depends_on:
+      - app
     ports:
       - "80:80"
       - "443:443"
