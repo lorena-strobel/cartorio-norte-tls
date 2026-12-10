@@ -187,3 +187,12 @@ HTTP/1.1 200 OK
 - **Tempo técnico de recarga até rejeitar (`T_reject - T_reload`):** **`1,460 s` (`1460,0 ms`)** — rejeitado logo na 1ª requisição após o Nginx subir com a nova CRL.
 - **Tempo operacional total ponta a ponta (`T_reject - T_revoke`):** **`368,048 s` (`6 min 08 s`)** — inclui a medição deliberada da janela pré-reload (`200,5 s`), a emissão manual da CRL com passphrase da Intermediária e o diagnóstico do cache de tamanho do bind-mount `virtiofs`, demonstrando na prática que **a revogação só protege efetivamente após a propagação e recarga da CRL no servidor**.
 
+---
+
+## 4. Evidência no Navegador (`Firefox`)
+
+Ao acessar `https://docs.cartorio-norte.lab/admin` no **Firefox** apresentando o certificado de cliente revogado `Admin Cartorio Norte (mTLS)` (`serial=1003`, importado via `admin.p12`), o Nginx rejeitou imediatamente o acesso exibindo **`400 Bad Request — The SSL certificate error` (`nginx/1.31.10`)**:
+
+![Firefox rejeitado com 400 Bad Request The SSL certificate error ao usar cert cliente revogado](img/falha-03-admin-revogado.png)
+
+
