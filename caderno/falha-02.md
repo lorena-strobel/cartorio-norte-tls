@@ -160,4 +160,55 @@ O Firefox aceitou a conexão (`HTTP 200`, cadeado válido sem alerta), exibindo 
 | **`openssl s_client -x509_strict`** | **Rejeitou** (`error 92`) | Modo estrito RFC 5280 exige `keyUsage` com `keyCertSign` em toda CA (`CA cert does not include key usage extension`). |
 | **`Python 3.14` (`ssl` padrão)** | **Rejeitou** (`SSLCertVerificationError`) | Desde o Python 3.13+, `ssl.create_default_context()` ativa `VERIFY_X509_STRICT` por padrão, rejeitando CAs sem `keyUsage` (`error 92`). |
 
+---
+
+## 5. Correção e Reteste
+
+### 5.1. Comandos de Correção e Reteste
+
+```bash
+# 1. Restaurar configuração oficial, remover completamente a 2ª intermediária e recriar Nginx
+git checkout main -- servidor/docker-compose.yml ca/root/openssl.cnf
+rm -rf ca/intermediate-falha2
+docker compose -f servidor/docker-compose.yml up -d --force-recreate nginx
+
+# 2. Reteste em todos os clientes (inclusive os validadores estritos que haviam falhado)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -verify_hostname docs.cartorio-norte.lab -x509_strict -tls1_3 -groups X25519 </dev/null
+curl -sS -o /dev/null -w "CURL HTTP: %{http_code}\n" --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/
+python3 -c "import ssl, urllib.request; ctx=ssl.create_default_context(cafile='ca/root/public/ca.cert.pem'); r=urllib.request.urlopen('https://docs.cartorio-norte.lab/', context=ctx); print('PYTHON HTTP:', r.status, r.read().decode())"
+node -e "const https=require('https'), fs=require('fs'); https.get('https://docs.cartorio-norte.lab/', {ca: fs.readFileSync('ca/root/public/ca.cert.pem')}, r=>{console.log('NODE HTTP:', r.statusCode); r.resume()})"
+```
+
+### 5.2. Evidência do Reteste (Aceitação Unânime)
+
+```text
+=== openssl s_client -x509_strict ===
+   i:C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+   i:C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Root CA
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+
+=== curl ===
+CURL HTTP: 200
+
+=== Python 3.14 (VERIFY_X509_STRICT) ===
+PYTHON HTTP: 200 {"servico":"Cartório Norte — Portal de Documentos","dominio":"docs.cartorio-norte.lab","status":"operacional","docs":"/docs"}
+
+=== Node.js v24 ===
+NODE HTTP: 200
+```
+
+- **Firefox (`https://docs.cartorio-norte.lab/`):** recarregado com cadeado válido e visualizador de certificados confirmando o retorno do emissor oficial **`Cartorio Norte Intermediate CA`** (`CA:TRUE, pathlen:0` e `Key Usage: Certificate Sign, CRL Sign`).
+
+---
+
+## 6. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+1. **Divergência real entre implementações TLS:** A mesma cadeia assinada pela intermediária sem `pathLen` e sem `keyUsage` (`CN=Cartorio Norte Intermediate CA Sem Restricoes`) foi **aceita** por `openssl s_client` padrão, `curl 8.18.0`, `Node.js v24` e `Firefox` (NSS/`mozilla::pkix`), mas **rejeitada** pelos validadores estritos RFC 5280 (`openssl s_client -x509_strict` e `Python 3.14` com `VERIFY_X509_STRICT`, retornando `error 92: CA cert does not include key usage extension`).
+2. **Por que `pathlen:0` e `keyUsage` são críticos na PKI (RFC 5280):** Testar um servidor apenas em `curl` ou no navegador pode mascarar uma CA mal configurada que quebra integrações estritas (como clientes Python 3.13+/3.14, Go ou OpenSSL estrito). Além disso, a ausência de `pathlen:0` permite que uma intermediária comprometida emita novas sub-CAs ilimitadamente, rompendo o modelo de contenção de danos da hierarquia em dois níveis.
+3. **Retorno ao estado seguro:** Após remover `ca/intermediate-falha2/` e restaurar a cadeia oficial de `main`, todos os 5 clientes — inclusive `openssl -x509_strict` e `Python 3.14` — passaram a validar com `0 (ok)` / `HTTP 200`, preservando `servidor/` e `ca/` idênticos a `v1.0-parte1`.
+
+
 
