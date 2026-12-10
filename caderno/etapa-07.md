@@ -119,7 +119,12 @@ No navegador (`http://localhost:8000/docs`, tratado como *potentially trustworth
 
 ![Atributos do cookie session_token no DevTools](img/etapa-07-cookie-devtools.png)
 
-*(Nota conforme `INTEGRACAO.md`: a validação final do cookie `Secure` trafegando sobre TLS 1.3 em `https://docs.cartorio-norte.lab` será repetida no Checkpoint de Integração atrás do Nginx da Etapa 5.)*
+#### Validação Definitiva do Cookie `Secure` sobre HTTPS TLS 1.3 (Checkpoint de Integração — 09/12/2026)
+
+Após integrar o FastAPI atrás do proxy reverso Nginx em Docker (`https://docs.cartorio-norte.lab`, TLS 1.3 + `X25519` + HSTS), o `POST /login` foi executado novamente tanto via `curl` quanto no **Firefox** (`https://docs.cartorio-norte.lab/docs`):
+- Cabeçalho `Set-Cookie` recebido sobre TLS 1.3: `session_token=<token>; HttpOnly; Max-Age=3600; Path=/; SameSite=lax; Secure` acompanhado de `Strict-Transport-Security: max-age=31536000`.
+- **Firefox DevTools → Armazenamento → Cookies (`https://docs.cartorio-norte.lab`):** confirmado `session_token` com `HttpOnly: true`, `Secure: true`, `SameSite: "Lax"` e expiração `+1 hora` (atualizado em `Thu, 10 Dec 2026 00:36:17 GMT`).
+- Registro completo do fluxo integrado disponível em [caderno/integracao-parte-1.md](integracao-parte-1.md).
 
 ### 5.1. Auditoria do Git (`git status -s`)
 
