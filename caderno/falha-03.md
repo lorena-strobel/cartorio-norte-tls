@@ -195,4 +195,82 @@ Ao acessar `https://docs.cartorio-norte.lab/admin` no **Firefox** apresentando o
 
 ![Firefox rejeitado com 400 Bad Request The SSL certificate error ao usar cert cliente revogado](img/falha-03-admin-revogado.png)
 
+---
+
+## 5. Correção e Reteste (Remediação RFC 5280)
+
+Em conformidade com a RFC 5280, um certificado revogado por `keyCompromise` (`serial=1003`) **não é desrevogado**: ele permanece permanentemente na CRL (`CRL Number: 4098`), enquanto o administrador recebe um **novo par de chaves ECDSA P-256** e um **novo certificado de cliente** (`serial=1008`, 14 dias, `clientAuth`, CDP), exportado em novo `admin.p12`.
+
+### 5.1. Comandos de Correção e Reteste
+
+```bash
+# 1. Gerar nova chave ECDSA P-256 e nova CSR (máquina do cliente)
+chmod 600 ca/client/private/admin.key.pem ca/client/private/admin.p12 && rm -f ca/client/private/admin.p12
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out ca/client/private/admin.key.pem
+chmod 400 ca/client/private/admin.key.pem
+openssl req -new -sha256 -key ca/client/private/admin.key.pem \
+  -subj "/C=BR/ST=MT/L=Cuiaba/O=Cartorio Norte/OU=Administracao/CN=admin.docs.cartorio-norte.lab" \
+  -out ca/client/csr/admin.csr.pem
+
+# 2. Assinar novo certificado de cliente (14 dias, clientAuth, CDP) e exportar PKCS#12
+openssl ca -config ca/intermediate/openssl.cnf -extensions client_cert -days 14 -notext -md sha256 \
+  -in ca/client/csr/admin.csr.pem -out ca/intermediate/public/admin.cert.pem
+openssl pkcs12 -export -inkey ca/client/private/admin.key.pem \
+  -in ca/intermediate/public/admin.cert.pem -certfile ca/intermediate/public/intermediate.cert.pem \
+  -name "Admin Cartorio Norte (mTLS)" -out ca/client/private/admin.p12
+chmod 400 ca/client/private/admin.p12
+
+# 3. Reteste duplo: antigo revogado (serial 1003) vs. novo válido (serial 1008)
+openssl x509 -in ca/intermediate/public/admin.cert.pem -noout -serial -subject -issuer -dates -ext extendedKeyUsage,crlDistributionPoints
+openssl verify -crl_check_all -CAfile ca/intermediate/public/ca-chain.cert.pem -CRLfile ca/intermediate/public/ca-bundle.crl.pem /tmp/falha03-admin-1003/admin-1003.cert.pem
+openssl verify -crl_check_all -CAfile ca/intermediate/public/ca-chain.cert.pem -CRLfile ca/intermediate/public/ca-bundle.crl.pem ca/intermediate/public/admin.cert.pem
+curl -sS -i --cacert ca/root/public/ca.cert.pem --cert /tmp/falha03-admin-1003/admin-1003.cert.pem --key /tmp/falha03-admin-1003/admin-1003.key.pem https://docs.cartorio-norte.lab/admin
+curl -sS -i --cacert ca/root/public/ca.cert.pem --cert ca/intermediate/public/admin.cert.pem --key ca/client/private/admin.key.pem https://docs.cartorio-norte.lab/admin
+curl -sS -o /dev/null -w "ADMIN_NO_CERT HTTP: %{http_code}\n" --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/admin
+curl -sS -o /dev/null -w "PUBLIC_ROOT HTTP: %{http_code}\n" --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/
+
+# 4. Remoção definitiva da cópia temporária do par revogado
+rm -rf /tmp/falha03-admin-1003
+```
+
+### 5.2. Evidência do Reteste Duplo
+
+```text
+=== Novo Certificado Emitido ===
+serial=1008
+subject=C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Administracao, CN=admin.docs.cartorio-norte.lab
+issuer=C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA
+notBefore=Dec 10 02:41:45 2026 GMT
+notAfter=Dec 24 02:41:45 2026 GMT
+X509v3 Extended Key Usage:
+    TLS Web Client Authentication
+X509v3 CRL Distribution Points:
+    Full Name:
+      URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
+
+=== openssl verify -crl_check_all ===
+serial 1003 (revogado): error 23 at 0 depth lookup: certificate revoked
+serial 1008 (novo):     ca/intermediate/public/admin.cert.pem: OK
+
+=== Reteste HTTP/mTLS no Nginx ===
+Antigo revogado (serial 1003) em /admin -> HTTP/1.1 400 Bad Request (400 The SSL certificate error)
+Novo válido (serial 1008) em /admin     -> HTTP/1.1 200 OK
+  {"area":"admin","mtls_verify":"SUCCESS","mtls_client_cert_dn":"CN=admin.docs.cartorio-norte.lab,OU=Administracao,O=Cartorio Norte,L=Cuiaba,ST=MT,C=BR"}
+Sem certificado em /admin               -> HTTP 403
+Rota pública /                          -> HTTP 200
+```
+
+- **Firefox (`https://docs.cartorio-norte.lab/admin`):** após remover o `admin.p12` revogado (`serial=1003`) e importar o novo `ca/client/private/admin.p12` (`serial=1008`), o navegador voltou a autenticar em `/admin` com **`HTTP 200 OK`** exibindo o JSON autenticado.
+
+---
+
+## 6. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+
+1. **Revogação na CA vs. Efetivação no Servidor (Janela de Latência):** Marcar o `serial=1003` como `R` em `ca/intermediate/index.txt` (`02:28:06Z`) **não interrompeu** o acesso ao `/admin`, que permaneceu respondendo **`200 OK`** `+200,5 s` depois porque o Nginx mantém a CRL carregada em memória. Somente após emitir a CRL `4098`, atualizar `ca-bundle.crl.pem` e recarregar o Nginx o certificado revogado foi bloqueado (`HTTP 400 — The SSL certificate error`, `error 23: certificate revoked`), tanto em `curl` quanto no **Firefox** — levando **`1,460 s`** a partir do disparo de recriação do contêiner Nginx (`368,048 s` no fluxo manual total da sessão).
+2. **Lição Operacional em Contêineres (Docker Desktop `virtiofs`):** O bind-mount de arquivo único em Docker Desktop manteve em cache o tamanho antigo (`966 B`) quando `ca-bundle.crl.pem` cresceu para `1015 B`, fazendo `nginx -s reload` falhar por truncamento PEM (`bad end line`). Em ambientes conteinerizados, atualizar CRLs exige montar um diretório dedicado ou recriar/recarregar o volume de forma segura, além de validar automaticamente após o reload.
+3. **Remediação Realista (RFC 5280):** O reteste duplo comprovou que o certificado comprometido (`serial=1003`) segue permanentemente bloqueado (`HTTP 400` / `error 23`), enquanto a nova credencial (`serial=1008`, 14 dias, ECDSA P-256) restaurou o acesso administrativo (`HTTP 200 OK`) sem afetar a rota pública `/` nem expor chaves privadas no repositório (`ZERO_SECRETS_TRACKED`).
+
+
 
