@@ -58,3 +58,8 @@ keyUsage               = critical, keyCertSign, cRLSign
 
 [ crl_ext ]
 authorityKeyIdentifier = keyid:always
+
+[ v3_intermediate_ca_unrestricted ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always,issuer
+basicConstraints       = critical, CA:true

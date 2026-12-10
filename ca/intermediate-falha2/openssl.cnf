@@ -1,0 +1,54 @@
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+dir               = ./ca/intermediate-falha2
+certs             = $dir/public
+new_certs_dir     = $dir/newcerts
+database          = $dir/index.txt
+serial            = $dir/serial
+private_key       = $dir/private/int2.key.pem
+certificate       = $dir/public/int2.cert.pem
+default_md        = sha256
+name_opt          = ca_default
+cert_opt          = ca_default
+default_days      = 60
+preserve          = no
+policy            = policy_loose
+copy_extensions   = none
+unique_subject    = no
+
+[ policy_loose ]
+countryName             = optional
+stateOrProvinceName     = optional
+localityName            = optional
+organizationName        = optional
+organizationalUnitName  = optional
+commonName              = supplied
+
+[ req ]
+default_md          = sha256
+string_mask         = utf8only
+distinguished_name  = req_distinguished_name
+prompt              = no
+
+[ req_distinguished_name ]
+C  = BR
+ST = MT
+L  = Cuiaba
+O  = Cartorio Norte
+OU = PKI
+CN = Cartorio Norte Intermediate CA Sem Restricoes
+
+[ server_cert ]
+basicConstraints       = critical, CA:FALSE
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid,issuer:always
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = serverAuth
+subjectAltName         = @server_alt_names
+
+[ server_alt_names ]
+DNS.1 = docs.cartorio-norte.lab
+DNS.2 = docs-int.cartorio-norte.lab
+IP.1  = fd00::20
