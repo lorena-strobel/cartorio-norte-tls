@@ -1,0 +1,168 @@
+\chapter{CONSTRUÇÃO DO AMBIENTE SEGURO (PARTE 1)}
+\label{sec:construcao}
+
+Antes de provocar qualquer falha, é indispensável construir uma linha de base segura, verificável e congelada em controle de versão. Esta seção explica, passo a passo, como cada camada de defesa do portal \textbf{Cartório Norte} foi projetada, implementada e testada na ordem rigorosa das oito etapas definidas pelo enunciado.
+
+A Figura~\ref{fig:arquitetura} resume a arquitetura final integrada. Quando um usuário comum ou administrador acessa o portal pelo navegador, a conexão chega primeiro ao proxy reverso \textbf{Nginx} (executado em contêiner Docker), que encerra a camada criptográfica \textit{Transport Layer Security} versão 1.3 (TLS 1.3) e protege a rota administrativa \code{/admin} exigindo um certificado pessoal do administrador com verificação contra a lista de certificados revogados. Somente após essas validações a requisição é repassada por uma rede interna isolada para a aplicação web \textbf{FastAPI}, que gerencia o cadastro e o login com \code{Argon2id}, assina a sessão com \code{HMAC-SHA-256} e cifra os documentos gravados em disco com \code{AES-256-GCM}.
+
+\begin{figure}[htbp]
+  \centering
+  \caption{Arquitetura integrada de defesa em profundidade do portal Cartório Norte (Ficha 04)}
+  \label{fig:arquitetura}
+  \begin{tikzpicture}[
+    node distance=0.85cm and 0.95cm,
+    box/.style={rectangle, draw=black!75, rounded corners=3pt, thick, align=center,
+                font=\reduzida, minimum height=1.25cm, fill=black!3, inner sep=6pt},
+    secbox/.style={rectangle, draw=black!85, dashed, rounded corners=3pt, thick, align=center,
+                   font=\reduzida, fill=black!6, inner sep=5pt},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80}
+  ]
+    \node[box, text width=2.8cm] (client) {\textbf{Cliente / Firefox}\\CA Raiz confiada\\Cert. \code{admin.p12}\\(mTLS em \code{/admin})};
+
+    \node[box, right=1.35cm of client, text width=3.9cm] (nginx) {\textbf{Nginx (Docker)}\\Portas 80$\rightarrow$443 / 8080\\TLS 1.3 + \code{X25519} + HSTS\\mTLS + CRL em \code{/admin}\\Chaves montadas \code{:ro}};
+
+    \node[box, right=1.35cm of nginx, text width=3.9cm] (app) {\textbf{App FastAPI (Docker)}\\Porta interna 8000\\Argon2id (512~MiB, 400~ms)\\Cookie + HMAC-SHA-256\\AEAD AES-256-GCM};
+
+    \node[secbox, below=0.95cm of client, text width=3.3cm] (pki) {\textbf{PKI ECDSA P-256}\\CA Raiz offline (8a)\\Intermediária \code{pathlen:0} (4a)\\CRL pública (\code{:8080})};
+
+    \node[secbox, below=0.95cm of app, text width=3.9cm] (storage) {\textbf{Persistência e Segredos}\\SQLite (hashes + DEKs cifradas)\\Disco \code{storage/*.enc}\\KEK externa \code{master.key:ro}};
+
+    \draw[arrow] (client) -- node[above, font=\scriptsize, align=center]{HTTPS TLS 1.3\\(mTLS em \code{/admin})} (nginx);
+    \draw[arrow] (nginx) -- node[above, font=\scriptsize, align=center]{HTTP interno\\(rede Docker)} (app);
+    \draw[arrow, dashed] (pki.east) -| node[below right, font=\scriptsize, pos=0.25]{Certs + CRL (\code{:ro})} (nginx.south);
+    \draw[arrow] (app) -- node[right, font=\scriptsize]{DEK/KEK + SQLite} (storage);
+  \end{tikzpicture}
+  \fonte{Elaboração própria (2026).}
+\end{figure}
+
+\section{Ambiente, Controle de Versão e Proteção de Segredos (Etapa 1)}
+\label{sec:etapa1}
+
+Antes de gerar qualquer chave criptográfica, estruturou-se o repositório Git com os quatro diretórios canônicos definidos pelo enunciado: \code{ca/} (infraestrutura de certificação), \code{servidor/} (proxy reverso e Docker), \code{app/} (aplicação web) e \code{caderno/} (registros cronológicos de laboratório). O documento inicial \code{README.md} consolidou a Ficha 04 e a divisão de responsabilidades da dupla.
+
+A proteção preventiva contra vazamento acidental de segredos foi implementada por meio de um arquivo \code{.gitignore} restritivo, bloqueando chaves privadas (\code{*.key}, \code{*.key.pem}, pastas \code{private/}), pacotes de cliente (\code{*.p12}, \code{*.pfx}), arquivos de variáveis de ambiente (\code{.env}), chaves mestras (\code{master.key}), bancos SQLite (\code{*.db}) e objetos cifrados de armazenamento (\code{app/storage/}). Auditorias recorrentes com \code{git ls-files} ao longo de todas as etapas confirmaram zero segredos rastreados no histórico.
+
+\section{Infraestrutura de Chaves Públicas Própria: CA Raiz e Intermediária (Etapa 2)}
+\label{sec:etapa2}
+
+Na internet, um navegador só confia em um site porque existe uma \textbf{Infraestrutura de Chaves Públicas} (\textit{Public Key Infrastructure} -- PKI): uma cadeia de confiança semelhante a um cartório digital. Uma \textbf{Autoridade Certificadora} (\textit{Certificate Authority} -- CA) emite certificados digitais assinados matematicamente para garantir a identidade de servidores e usuários (Cooper et al., 2008; Ristić, 2022).
+
+Em vez de usar uma única autoridade para assinar tudo, boas práticas de segurança dividem a PKI em dois níveis:
+\begin{alineas}
+  \item \textbf{CA Raiz (\textit{Root CA}):} é a âncora máxima de confiança, instalada no navegador do laboratório. Sua chave privada \code{ECDSA P-256} (\code{prime256v1}), protegida por senha forte e permissão \code{400}, foi retirada do diretório do projeto e isolada em pasta externa (\code{../cartorio-norte-root-ca-offline/ca.key.pem}), operando como raiz \textit{offline}. O certificado autoassinado recebeu validade de \textbf{8 anos} (08/12/2026 a 08/12/2034) e extensões críticas \code{basicConstraints = CA:TRUE} e \code{keyUsage = keyCertSign, cRLSign};
+  \item \textbf{CA Intermediária (\textit{Intermediate CA}):} é a autoridade que assina os certificados do dia a dia. Sua chave \code{ECDSA P-256} também foi protegida por senha, e seu certificado (assinado pela Raiz) recebeu validade de \textbf{4 anos} (08/12/2026 a 08/12/2030), \code{keyUsage = keyCertSign, cRLSign} e a restrição crítica \code{basicConstraints = CA:TRUE, pathlen:0}. O atributo \code{pathlen:0} impede que a intermediária emita novas subautoridades certificadoras, contendo o raio de impacto caso ela seja comprometida (Cooper et al., 2008).
+\end{alineas}
+
+A verificação com \code{openssl x509 -text} confirmou todas as extensões da Ficha 04 e \code{openssl verify} validou a cadeia (\code{intermediate.cert.pem: OK}).
+
+\section{Identidade do Servidor e do Administrador mTLS (Etapa 3)}
+\label{sec:etapa3}
+
+Com a cadeia de autoridades ativa, foram emitidos dois certificados folha distintos em \code{ECDSA P-256}, cada um restrito ao seu papel específico pela extensão \textit{Extended Key Usage} (EKU):
+
+\begin{itemize}[leftmargin=1.8cm,itemsep=2pt,topsep=4pt]
+  \item \textbf{Certificado do servidor (\code{serverAuth}):} validade de \textbf{60 dias} (08/12/2026 a 06/02/2027, \code{serial=1002}), contendo exatamente os três \textbf{Nomes Alternativos do Titular} (\textit{Subject Alternative Name} -- SAN) exigidos pela Ficha 04: \code{DNS:docs.cartorio-norte.lab}, \code{DNS:docs-int.cartorio-norte.lab} e \code{IP:fd00::20}. A extensão SAN é o campo efetivamente verificado pelos navegadores modernos para confirmar que o certificado pertence ao endereço digitado. Em seguida, montou-se o arquivo de cadeia \code{server.chain.pem} concatenando o certificado do servidor e o da intermediária (sem incluir a Raiz, que já reside no cliente);
+  \item \textbf{Certificado do administrador (\code{clientAuth}):} enquanto o HTTPS comum autentica apenas o servidor para o usuário, a \textbf{autenticação mútua} (\textit{Mutual TLS} -- mTLS) permite que o servidor também exija um certificado digital do cliente para liberar áreas críticas (Ristić, 2022). A chave privada do administrador foi gerada localmente na máquina do usuário (para jamais trafegar pela rede), o pedido de certificado (CSR) foi assinado pela Intermediária com validade de \textbf{14 dias} (\code{CN=admin.docs.cartorio-norte.lab}, inicialmente \code{serial=1003} e posteriormente substituído por \code{serial=1008} após a revogação real na Falha 3) e exportado em pacote \code{PKCS\#12} (\code{admin.p12}) cifrado por senha com algoritmo PBES2/AES-256-CBC para importação no navegador.
+\end{itemize}
+
+\section{Revogação de Certificados e Justificativa do Intervalo da CRL (Etapa 4)}
+\label{sec:etapa4}
+
+Mesmo um certificado ainda dentro do prazo de validade pode precisar ser invalidado imediatamente -- por exemplo, se um administrador for desligado da instituição ou se sua chave privada vazar. Para isso existe a \textbf{Lista de Certificados Revogados} (\textit{Certificate Revocation List} -- CRL), um documento assinado periodicamente pela autoridade certificadora listando os números de série cancelados antes do vencimento (Cooper et al., 2008).
+
+Na Etapa 4, configurou-se a emissão da CRL pela CA Intermediária (em formato texto PEM e binário DER), publicou-se o arquivo em HTTP sem criptografia na porta \code{8080} (\code{http://docs-int.cartorio-norte.lab:8080/intermediate.crl}, com tipo MIME \code{application/pkix-crl}) -- o uso de HTTP puro evita dependência circular durante a própria validação TLS -- e incluiu-se essa URL na extensão \textbf{Pontos de Distribuição da CRL} (\textit{CRL Distribution Points} -- CDP) dos certificados do servidor e do cliente. Para validar o mecanismo, emitiu-se um certificado descartável (\code{serial=1004}), revogou-se o mesmo por motivo \code{keyCompromise}, gerou-se a CRL \code{4097} e confirmou-se via \code{openssl verify -crl\_check} a rejeição imediata com \code{error 23: certificate revoked}, enquanto os certificados legítimos seguiram aprovados.
+
+\subsection{Justificativa Técnica do Intervalo de Atualização da CRL}
+\label{sec:justificativa-crl}
+
+Em cumprimento ao item 4 da Etapa 4 do enunciado oficial, definiu-se para a CA Intermediária um intervalo de validade (\code{default\_crl\_days}) de \textbf{7 dias}, combinado à política operacional de \textbf{reemissão e publicação imediata sob demanda} sempre que ocorrer uma revogação emergencial (como comprometimento de chave). A escolha equilibra dois riscos opostos discutidos por Ristić (2022) e pela RFC 5280 (Cooper et al., 2008):
+\begin{alineas}
+  \item \textbf{Intervalos excessivamente longos (ex.: 30 a 90 dias):} ampliam perigosamente a janela de exposição caso um cliente ou servidor utilize a lista em cache sem revalidação, permitindo que credenciais revogadas continuem aceitas por semanas;
+  \item \textbf{Intervalos excessivamente curtos (ex.: poucas horas):} aumentam o risco de indisponibilidade (\textit{fail-closed}) caso a automação de assinatura falhe e a CRL expire antes da renovação -- situação em que clientes estritos rejeitam inclusive certificados válidos -- além de exigir acesso frequente à chave privada da CA;
+  \item \textbf{Adequação à Ficha 04 (7 dias + reemissão imediata):} considerando a validade reduzida dos certificados folha (60 dias para o servidor e apenas 14 dias para o cliente mTLS), o ciclo de 7 dias impõe reemissão semanal previsível com metade do tempo de vida do certificado de cliente, enquanto a reemissão sob demanda com recarga do servidor (medida empiricamente na Falha 3, Seção~\ref{sec:falha3}) reduz a janela real de aceitação após um incidente para a ordem de segundos. Para a CA Raiz \textit{offline} (Etapa 5), cuja revogação afeta apenas a Intermediária de 4 anos, adotou-se CRL complementar com validade de \textbf{365 dias}, compatível com a custódia desconectada da chave raiz.
+\end{alineas}
+
+\section{Servidor Web Seguro em Docker com TLS 1.3 Exclusivo (Etapa 5)}
+\label{sec:etapa5}
+
+O servidor web foi implantado com \textbf{Nginx} (\code{nginx:alpine}, versão \code{1.31.10} com OpenSSL \code{3.5.9}) em contêiner Docker via \code{servidor/docker-compose.yml}. Todas as chaves, certificados e listas de revogação foram montados em volumes \textbf{somente leitura} (\code{:ro}, auditado via \code{docker inspect} retornando \code{RW=false}), impedindo que um processo comprometido dentro do contêiner modifique credenciais no hospedeiro.
+
+A configuração criptográfica em \code{servidor/nginx.conf} aplicou fielmente a Ficha 04 e as recomendações modernas de transporte seguro (Rescorla, 2018; McKay; Cooper, 2019; Mozilla, 2026):
+\begin{alineas}
+  \item \textbf{Protocolo exclusivo:} \code{ssl\_protocols TLSv1.3;}, bloqueando todas as versões anteriores vulneráveis a ataques históricos de negociação e modos de bloco;
+  \item \textbf{Troca de chaves e suítes AEAD:} \code{ssl\_ecdh\_curve X25519;} e exatamente as três suítes da Ficha 04 (\code{TLS\_AES\_128\_GCM\_SHA256}, \code{TLS\_AES\_256\_GCM\_SHA384} e \code{TLS\_CHACHA20\_POLY1305\_SHA256});
+  \item \textbf{Redirecionamento e HSTS:} porta \code{80} redirecionando permanentemente (\code{301}) para HTTPS e cabeçalho \textit{HTTP Strict Transport Security} (\code{Strict-Transport-Security: max-age=31536000}), que instrui o navegador a nunca aceitar conexões inseguras ou exceções manuais de certificado para o domínio;
+  \item \textbf{Proteção mTLS + CRL em \code{/admin}:} diretiva \code{ssl\_verify\_client optional;} combinada à checagem condicional em \code{location /admin} (retornando \code{403 Forbidden} caso \code{\$ssl\_client\_verify != SUCCESS}) e \code{ssl\_crl} apontando para o conjunto completo de CRLs (\code{ca-bundle.crl.pem = intermediate.crl.pem + ca.crl.pem}), necessário porque o Nginx ativa a flag OpenSSL \code{X509\_V\_FLAG\_CRL\_CHECK\_ALL}, exigindo CRL válida em cada nível da cadeia.
+\end{alineas}
+
+A validação independente com a ferramenta automatizada \code{drwetter/testssl.sh:3.2}, \code{openssl s\_client} e o navegador Firefox (com a CA Raiz e \code{admin.p12} importados sem desativar verificações) confirmou zero desvios em relação à Ficha 04: \code{-tls1\_3 -groups X25519} obteve \code{Verify return code: 0 (ok)}, enquanto \code{-tls1\_2} e \code{-tls1\_3 -groups P-256} foram recusados.
+
+\section{Proteção de Senhas com Argon2id Calibrado (Etapa 6)}
+\label{sec:etapa6}
+
+Se o banco de dados de um site vazar, guardar senhas em texto claro ou com funções de resumo rápidas (como MD5 ou SHA-256) permite que um atacante teste centenas de milhares de combinações por segundo. Para neutralizar esse risco, a RFC 9106 padroniza o algoritmo \textbf{Argon2id}, uma função de derivação de chaves resistente tanto a ataques em processadores gráficos (GPUs) quanto a canais laterais, pois exige simultaneamente alto consumo de memória (\code{m}), múltiplas passadas (\code{t}) e paralelismo controlado (\code{p}), somados a um valor aleatório único por conta chamado \textbf{sal} (\textit{salt}) (Biryukov et al., 2021; Aumasson, 2024).
+
+A aplicação mínima foi implementada em Python com \textbf{FastAPI}, banco local \textbf{SQLite} e a biblioteca auditada \code{argon2-cffi} (\code{25.1.0}). Para atender à meta da Ficha 04 (\textbf{\textasciitilde 400~ms}, memória máxima de \textbf{512~MiB} e \textbf{2~threads}), desenvolveu-se o script \code{app/benchmark\_argon2.py}, que avaliou \textbf{24 combinações} (3 repetições cada, totalizando 72 execuções) no hardware real da equipe: Windows~11, processador \code{13th Gen Intel Core i7-1355U} (12 CPUs lógicas), 15,63~GiB de RAM e Python~3.13.7. A Tabela~\ref{tab:argon2} destaca os principais pontos medidos no benchmark completo.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Seleção de medições do benchmark Argon2id (24 combinações / 72 execuções) no hardware da equipe}
+  \label{tab:argon2}
+  \reduzida
+  \begin{tabular}{rrrrrr}
+    \toprule
+    \textbf{Ensaio} & \textbf{Memória (MiB)} & \textbf{Iterações ($t$)} & \textbf{Threads ($p$)} & \textbf{Tempo médio (ms)} & \textbf{Desvio da meta (ms)} \\
+    \midrule
+    1  &  64 &  4 & 2 &  89,0 & 311,0 \\
+    5  & 128 &  2 & 2 &  97,8 & 302,2 \\
+    13 & 256 &  2 & 2 & 207,5 & 192,5 \\
+    15 & 256 &  4 & 2 & 346,9 &  53,1 \\
+    16 & 384 &  2 & 2 & 308,3 &  91,7 \\
+    17 & 384 &  3 & 2 & 425,1 &  25,1 \\
+    18 & 512 &  1 & 2 & 253,8 & 146,2 \\
+    \textbf{19 (escolhido)} & \textbf{512} & \textbf{2} & \textbf{2} & \textbf{400,0} & \textbf{0,0} \\
+    20 & 512 &  3 & 2 & 551,0 & 151,0 \\
+    24 & 512 &  1 & 1 & 395,5 &   4,5 \\
+    \bottomrule
+  \end{tabular}
+  \fonte{Elaboração própria a partir de \code{caderno/etapa-06.md} (Intel Core i7-1355U, 15,63~GiB RAM, 2026).}
+\end{table}
+
+A configuração selecionada -- \textbf{\code{m = 512~MiB} (\code{524288~KiB}), \code{t = 2}, \code{p = 2}} -- atingiu exatamente \textbf{400,0~ms} (desvio nulo da meta) utilizando o teto de memória permitido pela Ficha 04 para maximizar o custo de ataques \textit{offline}. O cadastro de dois usuários fictícios (\code{escrevente1} e \code{escrevente2}) com a mesma senha comprovou a geração de \textit{salts} aleatórios de 16 bytes e hashes PHC inteiramente diferentes no SQLite, armazenando automaticamente algoritmo, versão e parâmetros junto ao hash. Além disso, implementou-se verificação \textit{dummy} quando o usuário não existe no banco, mitigando enumeração de contas por tempo de resposta.
+
+\section{Segurança de Sessão: Cookies Protegidos e HMAC-SHA-256 (Etapa 7)}
+\label{sec:etapa7}
+
+Após o login bem-sucedido, o servidor precisa reconhecer o usuário nas requisições seguintes sem pedir a senha novamente. Para impedir roubo ou falsificação dessa sessão, o endpoint \code{POST /login} emite o cookie \code{session\_token} com quatro atributos de defesa: \textbf{\code{Secure}} (trafega somente em HTTPS), \textbf{\code{HttpOnly}} (bloqueia leitura por scripts JavaScript maliciosos em ataques de \textit{Cross-Site Scripting} -- XSS), \textbf{\code{SameSite=Lax}} (reduz envios indevidos entre sites em ataques de \textit{Cross-Site Request Forgery} -- CSRF) e expiração controlada (\code{Max-Age=3600}, equivalente a 1 hora).
+
+O valor transportado no cookie segue a estrutura \code{<payload\_base64url>.<assinatura\_hex>}, em que o \textit{payload} carrega usuário (\code{sub}) e instante de expiração (\code{exp}) autenticados por um \textbf{Código de Autenticação de Mensagem} (\textit{Hash-based Message Authentication Code} -- \code{HMAC-SHA-256}) calculado com chave secreta mantida exclusivamente na variável de ambiente \code{HMAC\_SECRET\_KEY}. Na verificação de cada requisição a rotas protegidas (\code{/me}, \code{/upload}, \code{/download}), a assinatura recebida é comparada à esperada por meio da função de tempo constante \code{hmac.compare\_digest}, evitando vazamento de informação por variações de microssegundos (\textit{timing attacks}) (Aumasson, 2024).
+
+Nos testes reais, o token legítimo retornou \code{200 OK} em \code{GET /me}, enquanto a alteração de apenas um caractere na assinatura (\code{...569} para \code{...560}) foi rejeitada imediatamente com \code{401 Unauthorized}. A Figura~\ref{fig:etapa07-cookie} comprova a inspeção visual dos atributos do cookie no navegador, posteriormente revalidados sobre HTTPS TLS 1.3 no Firefox durante a integração.
+
+\begin{figure}[htbp]
+  \centering
+  \caption{Inspeção dos atributos de segurança do cookie \code{session\_token} no DevTools do navegador}
+  \label{fig:etapa07-cookie}
+  \includegraphics[width=0.92\textwidth]{../caderno/img/etapa-07-cookie-devtools.png}
+  \fonte{Elaboração própria -- registro da Etapa 7 em \code{caderno/etapa-07.md} (2026).}
+\end{figure}
+
+\section{Dados em Repouso com Cifragem Autenticada AEAD (Etapa 8)}
+\label{sec:etapa8}
+
+Mesmo com transporte criptografado e autenticação forte, se alguém copiar o disco rígido do servidor, arquivos salvos em claro ficariam expostos. Para proteger os documentos em repouso adotou-se a técnica de \textbf{cifragem em envelope} (\textit{Envelope Encryption}) com \textbf{Cifragem Autenticada com Dados Associados} (\textit{Authenticated Encryption with Associated Data} -- AEAD) usando \code{AES-256-GCM} da biblioteca \code{cryptography} (Aumasson, 2024):
+\begin{alineas}
+  \item a cada envio (\code{POST /upload}), gera-se uma chave aleatória exclusiva de 256 bits para aquele arquivo, denominada \textbf{Chave de Cifragem de Dados} (\textit{Data Encryption Key} -- DEK), e um número único de uso irrepetível (\textbf{nonce}) de 12 bytes via gerador criptográfico do sistema (\code{os.urandom(12)});
+  \item o documento é cifrado com \code{AES-256-GCM} vinculando o identificador do arquivo como dado associado autenticado (\code{AAD = file\_id}), gravando em \code{app/storage/<file\_id>.enc} exatamente \code{nonce (12 B) || texto cifrado || tag de autenticação (16 B)};
+  \item a DEK nunca é salva em claro: ela própria é cifrada com uma \textbf{Chave Mestra} (\textit{Key Encryption Key} -- KEK) de 256 bits armazenada fora do repositório (\code{../cartorio-norte-secrets/master.key}, montada em \code{:ro} no contêiner);
+  \item no \code{GET /download/\{file\_id\}}, a aplicação decifra a DEK com a KEK e verifica integralmente a \textbf{tag de autenticação} antes de liberar qualquer byte ao cliente.
+\end{alineas}
+
+Nos ensaios executados, dois uploads consecutivos de um documento sintético de 56 bytes produziram arquivos em disco de exatamente 84 bytes ($56 + 12 + 16$), completamente ilegíveis e distintos entre si. O download legítimo restaurou os 56 bytes originais (\code{200 OK}); ao inverter um único bit no deslocamento 20 do arquivo cifrado, a validação AEAD lançou \code{InvalidTag} e abortou a entrega com \code{HTTP 409 Conflict}.
+
+\section{Integração Ponta a Ponta e Congelamento Estável (v1.0-parte1)}
+\label{sec:integracao}
+
+Concluídas as duas trilhas em paralelo, realizou-se o Checkpoint de Integração conectando o contêiner \code{cartorio-norte-app} (sem porta exposta ao host, acessível apenas pela rede interna Docker na porta \code{8000}) atrás do proxy reverso \code{cartorio-norte-nginx}. Durante a auditoria de integração, aplicou-se endurecimento adicional em \code{app/main.py}: sanitização do nome do arquivo no cabeçalho \code{Content-Disposition}, envio das mesmas diretivas de segurança no \code{POST /logout}, persistência do SQLite no volume de armazenamento e validação defensiva dos cabeçalhos \code{X-Client-Verify} e \code{X-Client-Cert-DN} com sobrescrita obrigatória no Nginx (bloqueando falsificação de cabeçalhos em rotas públicas).
+
+Todo o fluxo -- acesso HTTPS TLS 1.3 com HSTS, cadastro, login com cookie \code{Secure} validado no Firefox, upload/download AEAD com detecção de adulteração de 1 byte e acesso mTLS em \code{/admin} -- foi validado integralmente e congelado na tag Git \code{v1.0-parte1} (\code{fa45193}), pré-requisito obrigatório para iniciar o laboratório de falhas controladas.
