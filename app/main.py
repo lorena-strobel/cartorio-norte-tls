@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import time
 import uuid
@@ -376,8 +377,14 @@ def me(session_token: str | None = Cookie(default=None)) -> dict[str, object]:
 
 @app.post("/logout")
 def logout(response: Response) -> dict[str, str]:
-    """Encerra a sessão removendo o cookie do cliente."""
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    """Encerra a sessão removendo o cookie do cliente com os mesmos atributos de segurança."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",
+    )
     return {"mensagem": "Logout realizado com sucesso."}
 
 
@@ -416,7 +423,8 @@ async def upload(
     dek_nonce = os.urandom(12)
     dek_cifrada = AESGCM(kek).encrypt(dek_nonce, dek, aad)
 
-    filename = Path(file.filename or "documento.bin").name
+    bruto_nome = Path(file.filename or "documento.bin").name
+    filename = re.sub(r"[^A-Za-z0-9._-]", "_", bruto_nome).strip("._") or "documento.bin"
     content_type = file.content_type or "application/octet-stream"
     created_at = datetime.now(timezone.utc).isoformat()
 
@@ -520,10 +528,11 @@ def download(
             detail="Falha de integridade: arquivo adulterado ou corrompido em disco (tag AEAD inválida).",
         )
 
+    nome_seguro = re.sub(r"[^A-Za-z0-9._-]", "_", str(registro["filename"])).strip("._") or "documento.bin"
     return Response(
         content=plaintext,
         media_type=registro["content_type"],
-        headers={"Content-Disposition": f'attachment; filename="{registro["filename"]}"'},
+        headers={"Content-Disposition": f'attachment; filename="{nome_seguro}"'},
     )
 
 
@@ -532,9 +541,14 @@ def admin(
     x_client_verify: str | None = Header(default=None),
     x_client_cert_dn: str | None = Header(default=None),
 ) -> dict[str, object]:
-    """Rota reservada para a integração com mTLS + CRL no Nginx (INTEGRACAO.md)."""
+    """Rota protegida por mTLS + CRL no Nginx com defesa em profundidade no backend."""
+    if x_client_verify != "SUCCESS" or not x_client_cert_dn:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Acesso negado: autenticação mTLS válida obrigatória.",
+        )
     return {
         "area": "admin",
-        "mtls_verify": x_client_verify or "nao-enviado",
-        "mtls_client_cert_dn": x_client_cert_dn or "nao-enviado",
+        "mtls_verify": x_client_verify,
+        "mtls_client_cert_dn": x_client_cert_dn,
     }

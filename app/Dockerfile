@@ -7,7 +7,7 @@ RUN pip install --no-cache-dir -r app/requirements.txt
 
 COPY app ./app
 
-ENV DATABASE_PATH=/srv/app/cartorio.db \
+ENV DATABASE_PATH=/srv/app/storage/cartorio.db \
     STORAGE_DIR=/srv/app/storage
 
 EXPOSE 8000
