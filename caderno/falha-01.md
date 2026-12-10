@@ -90,3 +90,76 @@ Peer’s Certificate has expired.
 ```
 - O Firefox bloqueou a página exibindo apenas os botões **"Avançado"** e **"Voltar (Recomendado)"**, sem oferecer opção de *"Aceitar o risco e continuar"* devido à proteção HSTS previamente registrada para o domínio.
 
+---
+
+## 4. Cenário 1B — Certificado com SAN Errado
+
+### 4.1. Comandos Executados
+
+```bash
+# 1. Emissão de certificado válido por 60 dias com SAN divergente (perfil temporário server_cert_wrong_san)
+openssl ca -config ca/intermediate/openssl.cnf \
+  -extensions server_cert_wrong_san -days 60 -notext -md sha256 \
+  -in ca/server/csr/server.csr.pem \
+  -out ca/intermediate/public/server-wrong-san.cert.pem
+
+cat ca/intermediate/public/server-wrong-san.cert.pem ca/intermediate/public/intermediate.cert.pem \
+  > ca/intermediate/public/server-wrong-san.chain.pem
+chmod 444 ca/intermediate/public/server-wrong-san.cert.pem ca/intermediate/public/server-wrong-san.chain.pem
+
+# 2. Injeção no Nginx (volume em servidor/docker-compose.yml apontando para server-wrong-san.chain.pem:ro)
+docker compose -f servidor/docker-compose.yml up -d --force-recreate nginx
+
+# 3. Inspeção e testes nos clientes CLI
+openssl x509 -noout -serial -subject -dates -ext subjectAltName -in ca/intermediate/public/server-wrong-san.cert.pem
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem </dev/null
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -verify_hostname docs.cartorio-norte.lab </dev/null
+curl -sS --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/
+```
+
+### 4.2. Evidências (3 clientes com mensagens distintas)
+
+#### Inspeção do Certificado Injetado
+```text
+serial=1007
+subject=C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=Servidor Web, CN=docs.cartorio-norte.lab
+notBefore=Dec 10 01:20:27 2026 GMT
+notAfter=Feb  8 01:20:27 2027 GMT
+X509v3 Subject Alternative Name: 
+    DNS:outro-dominio.cartorio-norte.lab
+```
+
+#### `openssl s_client` (sem vs. com `-verify_hostname`)
+```text
+# SEM -verify_hostname (valida apenas cadeia e datas, não checa SAN por padrão):
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+
+# COM -verify_hostname docs.cartorio-norte.lab:
+verify error:num=62:hostname mismatch
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 62 (hostname mismatch)
+```
+
+#### `curl`
+```text
+curl: (60) SSL: no alternative certificate subject name matches target hostname 'docs.cartorio-norte.lab'
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it.
+```
+
+#### Navegador (`Firefox` — `https://docs.cartorio-norte.lab/`)
+```text
+SSL_ERROR_BAD_CERT_DOMAIN
+
+https://docs.cartorio-norte.lab/
+
+Unable to communicate securely with peer: requested domain name does not match the server’s certificate.
+```
+- Mesmo com `CN=docs.cartorio-norte.lab`, o Firefox ignorou o `CN` em favor da extensão `SAN` (RFC 6125) e manteve o bloqueio sem botão de *"Aceitar o risco e continuar"* devido ao HSTS.
+
+
