@@ -89,3 +89,75 @@ error 92 at 1 depth lookup: CA cert does not include key usage extension
 error ca/intermediate-falha2/public/server-falha2.cert.pem: verification failed
 ```
 
+---
+
+## 4. Injeção no Nginx e Comparação entre 5 Clientes TLS
+
+### 4.1. Comandos Executados
+
+```bash
+# Injeção da cadeia defeituosa (volume em servidor/docker-compose.yml apontando para server-falha2.chain.pem:ro)
+docker compose -f servidor/docker-compose.yml up -d --force-recreate nginx
+
+# 1a. openssl s_client (padrão)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -verify_hostname docs.cartorio-norte.lab </dev/null
+
+# 1b. openssl s_client -x509_strict (RFC 5280 estrito)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -verify_hostname docs.cartorio-norte.lab -x509_strict </dev/null
+
+# 2. curl (libcurl / OpenSSL 3.5.5)
+curl -sS -i --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/
+
+# 3. Python 3.14 (ssl.create_default_context -> VERIFY_X509_STRICT ativo por padrão)
+python3 -c "import ssl, urllib.request; ctx=ssl.create_default_context(cafile='ca/root/public/ca.cert.pem'); print(urllib.request.urlopen('https://docs.cartorio-norte.lab/', context=ctx).read().decode())"
+
+# 4. Node.js v24 (https.get)
+node -e "const https=require('https'), fs=require('fs'); https.get('https://docs.cartorio-norte.lab/', {ca: fs.readFileSync('ca/root/public/ca.cert.pem')}, r=>{let b=''; r.on('data',c=>b+=c); r.on('end',()=>console.log('HTTP', r.statusCode, b))}).on('error', e=>console.error(e.code, e.message))"
+```
+
+### 4.2. Evidências (Divergência Real entre Clientes)
+
+```text
+=== 1a. openssl s_client (padrão) -> ACEITOU ===
+   i:C=BR, ST=MT, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Intermediate CA Sem Restricoes
+   i:C=BR, ST=MT, L=Cuiaba, O=Cartorio Norte, OU=PKI, CN=Cartorio Norte Root CA
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+
+=== 1b. openssl s_client (-x509_strict) -> REJEITOU ===
+verify error:num=92:CA cert does not include key usage extension
+Verify return code: 92 (CA cert does not include key usage extension)
+
+=== 2. curl 8.18.0 (OpenSSL 3.5.5) -> ACEITOU ===
+HTTP/1.1 200 OK
+{"servico":"Cartório Norte — Portal de Documentos","dominio":"docs.cartorio-norte.lab","status":"operacional","docs":"/docs"}
+
+=== 3. Python 3.14 (ssl VERIFY_X509_STRICT) -> REJEITOU ===
+ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: CA cert does not include key usage extension (_ssl.c:1081)
+urllib.error.URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: CA cert does not include key usage extension (_ssl.c:1081)>
+
+=== 4. Node.js v24 (https.get) -> ACEITOU ===
+HTTP 200 {"servico":"Cartório Norte — Portal de Documentos","dominio":"docs.cartorio-norte.lab","status":"operacional","docs":"/docs"}
+```
+
+#### 5. Navegador (`Firefox` — motor `NSS / mozilla::pkix`) → **ACEITOU**
+
+O Firefox aceitou a conexão (`HTTP 200`, cadeado válido sem alerta), exibindo no visualizador de certificados a cadeia emitida por `Cartorio Norte Intermediate CA Sem Restricoes`:
+
+![Firefox aceitando 200 OK com a intermediária sem restrições](img/falha-02-intermediaria-sem-pathlen-e-keyusage-1.png)
+
+![Cadeia exibida no Firefox com Cartorio Norte Intermediate CA Sem Restricoes](img/falha-02-intermediaria-sem-pathlen-e-keyusage-2.png)
+
+### 4.3. Quadro Comparativo de Validação entre Clientes
+
+| Cliente / Motor TLS | Resultado com Intermediária sem `pathLen` e `keyUsage` | Motivo Técnico |
+| :--- | :---: | :--- |
+| **`openssl s_client` (padrão)** | **Aceitou** (`Verify return code: 0`) | OpenSSL sem `X509_V_FLAG_X509_STRICT` permite CA com `CA:TRUE` sem extensão `keyUsage`. |
+| **`curl` 8.18.0** | **Aceitou** (`HTTP 200 OK`) | Usa `libcurl` + OpenSSL sem flag estrita de `keyUsage` em CA. |
+| **`Node.js` v24 (`https.get`)** | **Aceitou** (`HTTP 200`) | Usa OpenSSL em modo padrão (permissivo quando `keyUsage` está ausente). |
+| **`Firefox` (`NSS / mozilla::pkix`)** | **Aceitou** (`HTTP 200`, cadeado válido) | `mozilla::pkix` exige `CA:TRUE`, mas trata a ausência total de `keyUsage` em CA como ausência de restrição explícita (RFC 5280 legado). |
+| **`openssl s_client -x509_strict`** | **Rejeitou** (`error 92`) | Modo estrito RFC 5280 exige `keyUsage` com `keyCertSign` em toda CA (`CA cert does not include key usage extension`). |
+| **`Python 3.14` (`ssl` padrão)** | **Rejeitou** (`SSLCertVerificationError`) | Desde o Python 3.13+, `ssl.create_default_context()` ativa `VERIFY_X509_STRICT` por padrão, rejeitando CAs sem `keyUsage` (`error 92`). |
+
+
