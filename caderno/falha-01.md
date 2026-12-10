@@ -90,6 +90,8 @@ Peer’s Certificate has expired.
 ```
 - O Firefox bloqueou a página exibindo apenas os botões **"Avançado"** e **"Voltar (Recomendado)"**, sem oferecer opção de *"Aceitar o risco e continuar"* devido à proteção HSTS previamente registrada para o domínio.
 
+![Página de erro do Firefox para certificado expirado](img/falha-01-cenario-1a-certificado-expirado.png)
+
 ---
 
 ## 4. Cenário 1B — Certificado com SAN Errado
@@ -161,5 +163,64 @@ https://docs.cartorio-norte.lab/
 Unable to communicate securely with peer: requested domain name does not match the server’s certificate.
 ```
 - Mesmo com `CN=docs.cartorio-norte.lab`, o Firefox ignorou o `CN` em favor da extensão `SAN` (RFC 6125) e manteve o bloqueio sem botão de *"Aceitar o risco e continuar"* devido ao HSTS.
+
+---
+
+## 5. Correção e Reteste
+
+### 5.1. Comandos de Correção e Reteste
+
+```bash
+# 1. Restaurar configuração segura de v1.0-parte1 e remover certificados defeituosos temporários
+git checkout v1.0-parte1 -- servidor/docker-compose.yml ca/intermediate/openssl.cnf
+rm -f ca/intermediate/public/server-expired.{cert,chain}.pem ca/intermediate/public/server-wrong-san.{cert,chain}.pem
+docker compose -f servidor/docker-compose.yml up -d --force-recreate nginx
+
+# 2. Reteste nos 3 clientes (s_client, curl e Firefox)
+openssl s_client -connect 127.0.0.1:443 -servername docs.cartorio-norte.lab -CAfile ca/root/public/ca.cert.pem -verify_hostname docs.cartorio-norte.lab -tls1_3 -groups X25519 </dev/null
+curl -sS -i --cacert ca/root/public/ca.cert.pem https://docs.cartorio-norte.lab/health
+curl -sS -i --cacert ca/root/public/ca.cert.pem --cert ca/intermediate/public/admin.cert.pem --key ca/client/private/admin.key.pem https://docs.cartorio-norte.lab/admin
+```
+
+### 5.2. Evidência do Reteste
+
+```text
+=== openssl s_client ===
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+
+=== curl /health ===
+HTTP/1.1 200 OK
+Strict-Transport-Security: max-age=31536000
+{"status":"ok","dominio":"docs.cartorio-norte.lab","argon2id":{"memory_mib":512,"memory_kib":524288,"time_cost":2,"parallelism":2},"sessao":{"cookie_name":"session_token","cookie_secure":true,"samesite":"lax","ttl_seconds":3600,"hmac_configurado":true},"armazenamento":{"algoritmo":"AES-256-GCM (Envelope Encryption)","storage_dir":"/srv/app/storage","kek_configurada":true}}
+
+=== curl /admin (mTLS) ===
+HTTP/1.1 200 OK
+{"area":"admin","mtls_verify":"SUCCESS","mtls_client_cert_dn":"CN=admin.docs.cartorio-norte.lab,OU=Administracao,O=Cartorio Norte,L=Cuiaba,ST=MT,C=BR"}
+```
+
+- **Firefox (`https://docs.cartorio-norte.lab/`):** cadeado válido restaurado sem nenhum alerta de segurança, exibindo normalmente o JSON operacional do portal.
+
+---
+
+## 6. Comparativo das Mensagens de Erro nos 3 Clientes
+
+| Cliente | Cenário 1A — Certificado Expirado (`serial=1006`) | Cenário 1B — SAN Errado (`serial=1007`, `CN` igual / `SAN` divergente) | Comportamento |
+| :--- | :--- | :--- | :--- |
+| **`openssl s_client`** | `Verify return code: 10 (certificate has expired)` | Sem `-verify_hostname`: `0 (ok)`<br>Com `-verify_hostname`: `62 (hostname mismatch)` | Ferramenta de diagnóstico: conclui o handshake mesmo com erro para inspeção e só valida hostname se `-verify_hostname` for passado. |
+| **`curl`** | `curl: (60) SSL certificate OpenSSL verify result: certificate has expired (10)` | `curl: (60) SSL: no alternative certificate subject name matches target hostname 'docs.cartorio-norte.lab'` | Cliente HTTP estrito: aborta a conexão imediatamente em ambos os casos (código de saída `60`). |
+| **`Firefox`** | `Peer’s Certificate has expired.` | `SSL_ERROR_BAD_CERT_DOMAIN` (`requested domain name does not match the server’s certificate.`) | Navegador com HSTS: bloqueia o carregamento e **oculta o botão de aceitar o risco** (*hard fail*). |
+
+---
+
+## 7. Conclusão Técnica
+
+A hipótese inicial foi integralmente confirmada:
+1. **Expiração (RFC 5280):** Mesmo sendo assinado pela CA Intermediária confiável e contendo os SANs corretos, o certificado vencido (`notAfter=Dec 9 21:00:00 2026 GMT`) foi rejeitado pelos 3 clientes (`code 10` no OpenSSL/`curl` e `Peer’s Certificate has expired.` no Firefox), limitando a janela útil de certificados comprometidos ou órfãos.
+2. **Prevalência do SAN sobre o CN (RFC 6125) e Armadilha do `s_client`:** No Cenário 1B, o certificado tinha validade de 60 dias e `CN=docs.cartorio-norte.lab`, mas `SAN=DNS:outro-dominio.cartorio-norte.lab`. Tanto `curl` quanto Firefox e `s_client -verify_hostname` ignoraram o `CN` e rejeitaram a conexão; já o `s_client` sem `-verify_hostname` retornou `0 (ok)`, ilustrando por que bibliotecas e scripts que usam OpenSSL precisam ativar explicitamente verificação de hostname.
+3. **Defesa em profundidade com HSTS:** Como o Nginx publica `Strict-Transport-Security: max-age=31536000`, o Firefox impediu qualquer contorno manual (*bypass*) nos dois cenários defeituosos.
+4. **Retorno ao estado seguro:** Após a correção, todos os clientes voltaram a validar a cadeia oficial (`Verify return code: 0 (ok)`, `200 OK` em `/health` e `/admin`, cadeado válido no Firefox) e `git diff v1.0-parte1..HEAD` mantém somente `caderno/falha-01.md` alterado.
+
 
 

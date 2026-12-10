@@ -69,12 +69,3 @@ crlDistributionPoints  = URI:http://docs-int.cartorio-norte.lab:8080/intermediat
 
 [ crl_ext ]
 authorityKeyIdentifier = keyid:always
-
-[ server_cert_wrong_san ]
-basicConstraints       = critical, CA:FALSE
-subjectKeyIdentifier   = hash
-authorityKeyIdentifier = keyid,issuer:always
-keyUsage               = critical, digitalSignature
-extendedKeyUsage       = serverAuth
-subjectAltName         = DNS:outro-dominio.cartorio-norte.lab
-crlDistributionPoints  = URI:http://docs-int.cartorio-norte.lab:8080/intermediate.crl
