@@ -90,17 +90,17 @@ O resultado demonstra na prática o perigo de testar infraestrutura apenas em na
   \caption{Cronologia real medida entre a revogação do certificado administrativo (\code{serial=1003}) e a rejeição em \code{/admin}}
   \label{tab:falha3-tempos}
   \reduzida
-  \begin{tabular}{llrl}
+  \begin{tabularx}{\textwidth}{@{}L{4.5cm}L{2.3cm}rY@{}}
     \toprule
-    \textbf{Marco} & \textbf{Horário UTC} & \textbf{$\Delta t$ acumulado (s)} & \textbf{Estado observado em \code{/admin}} \\
+    \textbf{Marco} & \textbf{Hora UTC} & \textbf{$\Delta t$ (s)} & \textbf{Estado observado em \code{/admin}} \\
     \midrule
-    $T_{\text{revoke}}$ (fim de \code{openssl ca -revoke}) & 02:28:06,838 & 0,000 & \code{serial=1003} marcado \code{R} em \code{index.txt} \\
-    $T_{\text{pre\_reload}}$ (teste antes da nova CRL) & 02:31:27,323 & 200,485 & \textbf{\code{HTTP 200 OK}} (ainda aceito em cache) \\
-    $T_{\text{gencrl}}$ (emissão da CRL \code{4098}) & 02:32:42,000 & 275,162 & Nova CRL publicada localmente e na porta \code{:8080} \\
-    $T_{\text{reload}}$ (recriação do Nginx) & 02:34:13,426 & 366,588 & Recarga efetiva de \code{ca-bundle.crl.pem} (1015~B) \\
-    $T_{\text{reject}}$ (1\textordfeminine{} rejeição no loop \code{curl}) & 02:34:14,886 & 368,048 & \textbf{\code{HTTP 400 Bad Request}} (\code{ATTEMPTS=1}) \\
+    $T_{\text{revoke}}$ (fim do \code{-revoke}) & 02:28:06,838 & 0,000 & \code{serial=1003} marcado \code{R} em \code{index.txt} \\
+    $T_{\text{pre\_reload}}$ (antes da CRL) & 02:31:27,323 & 200,485 & \textbf{\code{HTTP 200 OK}} (ainda aceito em cache) \\
+    $T_{\text{gencrl}}$ (CRL \code{4098} emitida) & 02:32:42,000 & 275,162 & Nova CRL publicada local e em \code{:8080} \\
+    $T_{\text{reload}}$ (recriação Nginx) & 02:34:13,426 & 366,588 & Recarga efetiva de \code{ca-bundle.crl.pem} (1015~B) \\
+    $T_{\text{reject}}$ (1\textordfeminine{} rejeição \code{curl}) & 02:34:14,886 & 368,048 & \textbf{\code{HTTP 400 Bad Request}} (\code{ATTEMPTS=1}) \\
     \bottomrule
-  \end{tabular}
+  \end{tabularx}
   \fonte{Elaboração própria a partir de \code{caderno/falha-03.md} (10/12/2026 UTC).}
 \end{table}
 
@@ -110,7 +110,7 @@ Durante o experimento, emergiu um achado real de engenharia de sistemas: ao tent
   \centering
   \caption{Rejeição do acesso a \code{/admin} no Firefox ao apresentar o certificado de cliente revogado (Falha 3)}
   \label{fig:falha03-firefox}
-  \includegraphics[width=0.78\textwidth]{../caderno/img/falha-03-admin-revogado.png}
+  {\color{black!25}\fbox{\includegraphics[width=0.50\textwidth]{../caderno/img/falha-03-admin-revogado.png}}}
   \fonte{Elaboração própria -- registro da Falha 3 em \code{caderno/falha-03.md} (2026).}
 \end{figure}
 
@@ -121,7 +121,7 @@ Durante o experimento, emergiu um achado real de engenharia de sistemas: ao tent
 
 \textbf{Por que a proteção existe:} versões legadas do protocolo TLS (1.0 e 1.1, formalmente descontinuadas pela IETF) e modos de cifragem em blocos encadeados (\textit{Cipher Block Chaining} -- CBC) combinados a MAC-then-Encrypt expõem conexões a ataques clássicos de oráculo de preenchimento e previsibilidade de vetor de inicialização, como \textbf{BEAST} (CVE-2011-3389) e \textbf{LUCKY13} (CVE-2013-0169). O TLS 1.3 elimina essa classe de vulnerabilidades por projeto ao permitir exclusivamente cifras autenticadas AEAD (Rescorla, 2018; McKay; Cooper, 2019).
 
-\textbf{Experimento e evidências:} após registrar o baseline seguro com \code{drwetter/testssl.sh:3.2}, modificou-se temporariamente \code{servidor/nginx.conf} para aceitar \code{TLSv1 TLSv1.1 TLSv1.2 TLSv1.3}, \code{ssl\_ecdh\_curve X25519:prime256v1} e quatro suítes CBC compatíveis com ECDSA P-256 sob \code{@SECLEVEL=0} (necessário no OpenSSL 3.5.9 para permitir a negociação real de TLS 1.0 e 1.1). O \code{openssl s\_client} concluiu handshakes reais em \code{TLSv1}, \code{TLSv1.1} e \code{TLSv1.2} com \code{ECDHE-ECDSA-AES128-SHA}, e o \code{testssl.sh} detectou imediatamente os desvios, resumidos no Quadro~\ref{qua:falha4}.
+\textbf{Experimento e evidências:} após registrar o baseline seguro com \code{drwetter/\allowbreak testssl.sh:3.2}, modificou-se temporariamente \code{servidor/\allowbreak nginx.conf} para aceitar \code{TLSv1 TLSv1.1 TLSv1.2 TLSv1.3}, \code{ssl\_ecdh\_curve X25519:prime256v1} e quatro suítes CBC compatíveis com ECDSA P-256 sob \code{@SECLEVEL=0} (necessário no OpenSSL 3.5.9 para permitir a negociação real de TLS 1.0 e 1.1). O \code{openssl s\_client} concluiu handshakes reais em \code{TLSv1}, \code{TLSv1.1} e \code{TLSv1.2} com \code{ECDHE-ECDSA-AES128-SHA}, e o \code{testssl.sh} detectou imediatamente os desvios, resumidos no Quadro~\ref{qua:falha4}.
 
 \begin{quadro}[htbp]
   \centering
@@ -158,21 +158,21 @@ Durante o experimento, emergiu um achado real de engenharia de sistemas: ao tent
   \caption{Desempenho real do ataque de dicionário: MD5 e SHA-256 sem sal frente ao Argon2id calibrado (Ficha 04)}
   \label{tab:falha5}
   \reduzida
-  \begin{tabular}{lclrrr}
+  \begin{tabularx}{\textwidth}{@{}YL{1.4cm}L{2.3cm}rL{2.6cm}r@{}}
     \toprule
-    \textbf{Esquema} & \textbf{Sal} & \textbf{Mesma senha} & \textbf{Tentativas/s} & \textbf{Quebradas} & \textbf{Est. 1 milhão} \\
+    \textbf{Esquema} & \textbf{Sal} & \textbf{Mesma senha} & \textbf{Tent./s} & \textbf{Quebradas} & \textbf{Est. 1M} \\
     \midrule
     MD5 (sem sal) & Não & Hash igual & 374.518,1 & 5/5 (133,5~ms) & 2,67~s \\
     SHA-256 (sem sal) & Não & Hash igual & 415.364,5 & 5/5 (120,4~ms) & 2,41~s \\
-    \textbf{Argon2id (512~MiB, $t{=}2, p{=}2$)} & \textbf{Sim (16~B)} & \textbf{Hashes distintos} & \textbf{0,3} & \textbf{0/5 (amostra 10)} & \textbf{36,1 dias} \\
+    \textbf{Argon2id (512~MiB, $t{=}2, p{=}2$)} & \textbf{16~B} & \textbf{Distintos} & \textbf{0,3} & \textbf{0/5 (10~amost.)} & \textbf{36,1~d} \\
     \bottomrule
-  \end{tabular}
+  \end{tabularx}
   \fonte{Elaboração própria a partir de \code{caderno/falha-05.md} (Intel Core i7-1355U com aceleração SHA-NI, 2026).}
 \end{table}
 
 Os números mostram de forma contundente a ordem de grandeza da proteção: o MD5 foi aproximadamente \textbf{1.167.257 vezes} mais rápido e o SHA-256 (acelerado em hardware por instruções Intel SHA-NI) foi \textbf{1.294.563 vezes} mais rápido para o atacante do que o Argon2id da Ficha 04. Além disso, como cada conta no Argon2id possui sal próprio de 16 bytes, atacar as cinco contas exigiria cinco vezes esse esforço ($\approx$ 180 dias para 1 milhão de palavras).
 
-\textbf{Correção e reteste:} auditou-se \code{app/main.py} confirmando uso exclusivo de \code{PasswordHasher(..., type=Type.ID, memory\_cost=524288, time\_cost=2, parallelism=2, salt\_len=16)} para senhas e zero ocorrências de MD5 na aplicação oficial.
+\textbf{Correção e reteste:} auditou-se \code{app/main.py} confirmando uso exclusivo de \code{PasswordHasher} (\code{Type.ID}, \code{memory\_cost=524288}, \code{time\_cost=2}, \code{parallelism=2}, \code{salt\_len=16}) para senhas e zero ocorrências de MD5 na aplicação oficial.
 
 \section{Falha 6 -- Reuso de Nonce na Cifragem AEAD (AES-256-GCM)}
 \label{sec:falha6}
@@ -185,7 +185,7 @@ Os números mostram de forma contundente a ordem de grandeza da proteção: o MD
 
 Consequentemente, qualquer atacante que conheça apenas um documento público $P_1$ e intercepte $C_1$ e $C_2$ recupera integralmente o documento sigiloso $P_2$ \textbf{sem conhecer a chave secreta}, calculando $P_2 = (C_1 \oplus C_2) \oplus P_1$.
 
-\textbf{Experimento e evidências:} no script controlado \code{falhas/falha06\_nonce\_reuso.py}, fixou-se um nonce constante (\code{000000000000000000000000}) para cifrar dois textos sintéticos de 52 bytes (\code{CERTIDAO-PUBLICA: Protocolo 2026-0001 Cartorio Norte} e \code{ESCRITURA-SECRETA: Valor R\$ 850.000,00 - CPF 000.000}). Desconsiderando a tag GCM final de 16 bytes, a comparação bit a bit confirmou \code{C1 XOR C2 == P1 XOR P2} (\code{06161106...4455}, \code{True}), e o cálculo \code{(C1 XOR C2) XOR P1} recuperou integralmente o texto confidencial $P_2$ sem nenhum acesso à DEK. Além da quebra de confidencialidade, o reuso de nonce no AES-GCM também compromete a autenticidade, pois permite recuperar a subchave interna GHASH (\textit{Forbidden Attack}).
+\textbf{Experimento e evidências:} no script controlado \code{falhas/\allowbreak falha06\_nonce\_reuso.py}, fixou-se um nonce constante (\code{000000000000000000000000}) para cifrar dois textos sintéticos de 52 bytes (\code{CERTIDAO-PUBLICA: Protocolo 2026-0001 Cartorio Norte} e \code{ESCRITURA-SECRETA: Valor R\$ 850.000,00 - CPF 000.000}). Desconsiderando a tag GCM final de 16 bytes, a comparação bit a bit confirmou \code{C1 XOR C2 == P1 XOR P2} (\code{06161106...4455}, \code{True}), e o cálculo \code{(C1 XOR C2) XOR P1} recuperou integralmente o texto confidencial $P_2$ sem nenhum acesso à DEK. Além da quebra de confidencialidade, o reuso de nonce no AES-GCM também compromete a autenticidade, pois permite recuperar a subchave interna GHASH (\textit{Forbidden Attack}).
 
 \textbf{Correção e reteste:} ao substituir o nonce fixo por nonces aleatórios independentes (\code{os.urandom(12)} para cada operação), a igualdade da Equação~\ref{eq:xor-nonce} passou a falhar (\code{False}) e a tentativa de recuperação resultou apenas em bytes ininteligíveis. A auditoria em \code{app/main.py} confirmou que todo upload gera simultaneamente nova DEK de 256 bits e novos nonces de 12 bytes.
 
@@ -204,7 +204,7 @@ Consequentemente, qualquer atacante que conheça apenas um documento público $P
   \fonte{Elaboração própria -- registro da Falha 7 em \code{caderno/falha-07.md} (2026).}
 \end{figure}
 
-\textbf{Correção e reteste:} ao encerrar o servidor vulnerável e enviar exatamente o mesmo token forjado para a aplicação oficial \code{app/main.py} (com \code{HMAC-SHA-256} e \code{hmac.compare\_digest}), a requisição foi imediatamente rejeitada com \textbf{\code{HTTP 401 Unauthorized}}, e o login legítimo voltou a emitir \code{Set-Cookie} assinado contendo \code{HttpOnly}, \code{Secure}, \code{SameSite=lax} e \code{Max-Age=3600} (trafegando cifrado sob TLS 1.3 no Nginx).
+\textbf{Correção e reteste:} ao encerrar o servidor vulnerável e enviar exatamente o mesmo token forjado para a aplicação oficial \code{app/main.py} (com \code{HMAC-SHA-256} e \code{hmac.\allowbreak compare\_digest}), a requisição foi imediatamente rejeitada com \textbf{\code{HTTP 401 Unauthorized}}, e o login legítimo voltou a emitir \code{Set-Cookie} assinado contendo \code{HttpOnly}, \code{Secure}, \code{SameSite=lax} e \code{Max-Age=3600} (trafegando cifrado sob TLS 1.3 no Nginx).
 
 \section{Síntese Comparativa das Sete Falhas Controladas}
 \label{sec:sintese-falhas}

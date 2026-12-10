@@ -9,6 +9,7 @@ A Figura~\ref{fig:arquitetura} resume a arquitetura final integrada. Quando um u
   \centering
   \caption{Arquitetura integrada de defesa em profundidade do portal Cartório Norte (Ficha 04)}
   \label{fig:arquitetura}
+  \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}[
     node distance=0.85cm and 0.95cm,
     box/.style={rectangle, draw=black!75, rounded corners=3pt, thick, align=center,
@@ -17,21 +18,22 @@ A Figura~\ref{fig:arquitetura} resume a arquitetura final integrada. Quando um u
                    font=\reduzida, fill=black!6, inner sep=5pt},
     arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80}
   ]
-    \node[box, text width=2.8cm] (client) {\textbf{Cliente / Firefox}\\CA Raiz confiada\\Cert. \code{admin.p12}\\(mTLS em \code{/admin})};
+    \node[box, text width=3.1cm] (client) {\textbf{Cliente / Firefox}\\CA Raiz confiada\\Cert. \code{admin.p12}\\(mTLS em \code{/admin})};
 
-    \node[box, right=1.35cm of client, text width=3.9cm] (nginx) {\textbf{Nginx (Docker)}\\Portas 80$\rightarrow$443 / 8080\\TLS 1.3 + \code{X25519} + HSTS\\mTLS + CRL em \code{/admin}\\Chaves montadas \code{:ro}};
+    \node[box, right=2.6cm of client, text width=4.2cm] (nginx) {\textbf{Nginx (Docker)}\\Portas 80$\rightarrow$443 / 8080\\TLS 1.3 + \code{X25519} + HSTS\\mTLS + CRL em \code{/admin}\\Chaves montadas \code{:ro}};
 
-    \node[box, right=1.35cm of nginx, text width=3.9cm] (app) {\textbf{App FastAPI (Docker)}\\Porta interna 8000\\Argon2id (512~MiB, 400~ms)\\Cookie + HMAC-SHA-256\\AEAD AES-256-GCM};
+    \node[box, right=2.4cm of nginx, text width=4.2cm] (app) {\textbf{App FastAPI (Docker)}\\Porta interna 8000\\Argon2id (512~MiB, 400~ms)\\Cookie + HMAC-SHA-256\\AEAD AES-256-GCM};
 
-    \node[secbox, below=0.95cm of client, text width=3.3cm] (pki) {\textbf{PKI ECDSA P-256}\\CA Raiz offline (8a)\\Intermediária \code{pathlen:0} (4a)\\CRL pública (\code{:8080})};
+    \node[secbox, below=1.05cm of client, text width=3.4cm] (pki) {\textbf{PKI ECDSA P-256}\\CA Raiz offline (8a)\\Intermediária \code{pathlen:0} (4a)\\CRL pública (\code{:8080})};
 
-    \node[secbox, below=0.95cm of app, text width=3.9cm] (storage) {\textbf{Persistência e Segredos}\\SQLite (hashes + DEKs cifradas)\\Disco \code{storage/*.enc}\\KEK externa \code{master.key:ro}};
+    \node[secbox, below=1.05cm of app, text width=4.2cm] (storage) {\textbf{Persistência e Segredos}\\SQLite (hashes + DEKs cifradas)\\Disco \code{storage/*.enc}\\KEK externa \code{master.key:ro}};
 
-    \draw[arrow] (client) -- node[above, font=\scriptsize, align=center]{HTTPS TLS 1.3\\(mTLS em \code{/admin})} (nginx);
-    \draw[arrow] (nginx) -- node[above, font=\scriptsize, align=center]{HTTP interno\\(rede Docker)} (app);
-    \draw[arrow, dashed] (pki.east) -| node[below right, font=\scriptsize, pos=0.25]{Certs + CRL (\code{:ro})} (nginx.south);
-    \draw[arrow] (app) -- node[right, font=\scriptsize]{DEK/KEK + SQLite} (storage);
-  \end{tikzpicture}
+    \draw[arrow] (client) -- node[above=2pt, font=\scriptsize, align=center]{HTTPS TLS 1.3\\(mTLS em \code{/admin})} (nginx);
+    \draw[arrow] (nginx) -- node[above=2pt, font=\scriptsize, align=center]{HTTP interno\\(rede Docker)} (app);
+    \draw[arrow, dashed] (pki.east) -| node[below right, font=\scriptsize, pos=0.22]{Certs + CRL (\code{:ro})} (nginx.south);
+    \draw[arrow] (app) -- node[right=2pt, font=\scriptsize]{DEK/KEK + SQLite} (storage);
+  \end{tikzpicture}%
+  }
   \fonte{Elaboração própria (2026).}
 \end{figure}
 
@@ -91,11 +93,11 @@ A configuração criptográfica em \code{servidor/nginx.conf} aplicou fielmente 
 \begin{alineas}
   \item \textbf{Protocolo exclusivo:} \code{ssl\_protocols TLSv1.3;}, bloqueando todas as versões anteriores vulneráveis a ataques históricos de negociação e modos de bloco;
   \item \textbf{Troca de chaves e suítes AEAD:} \code{ssl\_ecdh\_curve X25519;} e exatamente as três suítes da Ficha 04 (\code{TLS\_AES\_128\_GCM\_SHA256}, \code{TLS\_AES\_256\_GCM\_SHA384} e \code{TLS\_CHACHA20\_POLY1305\_SHA256});
-  \item \textbf{Redirecionamento e HSTS:} porta \code{80} redirecionando permanentemente (\code{301}) para HTTPS e cabeçalho \textit{HTTP Strict Transport Security} (\code{Strict-Transport-Security: max-age=31536000}), que instrui o navegador a nunca aceitar conexões inseguras ou exceções manuais de certificado para o domínio;
-  \item \textbf{Proteção mTLS + CRL em \code{/admin}:} diretiva \code{ssl\_verify\_client optional;} combinada à checagem condicional em \code{location /admin} (retornando \code{403 Forbidden} caso \code{\$ssl\_client\_verify != SUCCESS}) e \code{ssl\_crl} apontando para o conjunto completo de CRLs (\code{ca-bundle.crl.pem = intermediate.crl.pem + ca.crl.pem}), necessário porque o Nginx ativa a flag OpenSSL \code{X509\_V\_FLAG\_CRL\_CHECK\_ALL}, exigindo CRL válida em cada nível da cadeia.
+  \item \textbf{Redirecionamento e HSTS:} porta \code{80} redirecionando permanentemente (\code{301}) para HTTPS e cabeçalho \textit{HTTP Strict Transport Security} (\code{Strict-\allowbreak Transport-\allowbreak Security: max-age=31536000}), que instrui o navegador a nunca aceitar conexões inseguras ou exceções manuais de certificado para o domínio;
+  \item \textbf{Proteção mTLS + CRL em \code{/admin}:} diretiva \code{ssl\_verify\_client optional;} combinada à checagem condicional em \code{location /admin} (retornando \code{403 Forbidden} caso \code{\$ssl\_client\_verify != SUCCESS}) e \code{ssl\_crl} apontando para o conjunto completo de CRLs (\code{ca-bundle.crl.pem = intermediate.crl.pem + ca.crl.pem}), necessário porque o Nginx ativa a flag OpenSSL \code{X509\_V\_FLAG\_\allowbreak CRL\_CHECK\_ALL}, exigindo CRL válida em cada nível da cadeia.
 \end{alineas}
 
-A validação independente com a ferramenta automatizada \code{drwetter/testssl.sh:3.2}, \code{openssl s\_client} e o navegador Firefox (com a CA Raiz e \code{admin.p12} importados sem desativar verificações) confirmou zero desvios em relação à Ficha 04: \code{-tls1\_3 -groups X25519} obteve \code{Verify return code: 0 (ok)}, enquanto \code{-tls1\_2} e \code{-tls1\_3 -groups P-256} foram recusados.
+A validação independente com a ferramenta automatizada \code{drwetter/\allowbreak testssl.sh:3.2}, \code{openssl s\_client} e o navegador Firefox (com a CA Raiz e \code{admin.p12} importados sem desativar verificações) confirmou zero desvios em relação à Ficha 04: \code{-tls1\_3 -groups X25519} obteve \code{Verify return code: 0 (ok)}, enquanto \code{-tls1\_2} e \code{-tls1\_3 -groups P-256} foram recusados.
 
 \section{Proteção de Senhas com Argon2id Calibrado (Etapa 6)}
 \label{sec:etapa6}
@@ -109,9 +111,9 @@ A aplicação mínima foi implementada em Python com \textbf{FastAPI}, banco loc
   \caption{Seleção de medições do benchmark Argon2id (24 combinações / 72 execuções) no hardware da equipe}
   \label{tab:argon2}
   \reduzida
-  \begin{tabular}{rrrrrr}
+  \begin{tabularx}{\textwidth}{@{}Yrrrrr@{}}
     \toprule
-    \textbf{Ensaio} & \textbf{Memória (MiB)} & \textbf{Iterações ($t$)} & \textbf{Threads ($p$)} & \textbf{Tempo médio (ms)} & \textbf{Desvio da meta (ms)} \\
+    \textbf{Ensaio} & \textbf{Memória (MiB)} & \textbf{Iter. ($t$)} & \textbf{Threads ($p$)} & \textbf{Média (ms)} & \textbf{Desvio (ms)} \\
     \midrule
     1  &  64 &  4 & 2 &  89,0 & 311,0 \\
     5  & 128 &  2 & 2 &  97,8 & 302,2 \\
@@ -124,7 +126,7 @@ A aplicação mínima foi implementada em Python com \textbf{FastAPI}, banco loc
     20 & 512 &  3 & 2 & 551,0 & 151,0 \\
     24 & 512 &  1 & 1 & 395,5 &   4,5 \\
     \bottomrule
-  \end{tabular}
+  \end{tabularx}
   \fonte{Elaboração própria a partir de \code{caderno/etapa-06.md} (Intel Core i7-1355U, 15,63~GiB RAM, 2026).}
 \end{table}
 
@@ -135,7 +137,7 @@ A configuração selecionada -- \textbf{\code{m = 512~MiB} (\code{524288~KiB}), 
 
 Após o login bem-sucedido, o servidor precisa reconhecer o usuário nas requisições seguintes sem pedir a senha novamente. Para impedir roubo ou falsificação dessa sessão, o endpoint \code{POST /login} emite o cookie \code{session\_token} com quatro atributos de defesa: \textbf{\code{Secure}} (trafega somente em HTTPS), \textbf{\code{HttpOnly}} (bloqueia leitura por scripts JavaScript maliciosos em ataques de \textit{Cross-Site Scripting} -- XSS), \textbf{\code{SameSite=Lax}} (reduz envios indevidos entre sites em ataques de \textit{Cross-Site Request Forgery} -- CSRF) e expiração controlada (\code{Max-Age=3600}, equivalente a 1 hora).
 
-O valor transportado no cookie segue a estrutura \code{<payload\_base64url>.<assinatura\_hex>}, em que o \textit{payload} carrega usuário (\code{sub}) e instante de expiração (\code{exp}) autenticados por um \textbf{Código de Autenticação de Mensagem} (\textit{Hash-based Message Authentication Code} -- \code{HMAC-SHA-256}) calculado com chave secreta mantida exclusivamente na variável de ambiente \code{HMAC\_SECRET\_KEY}. Na verificação de cada requisição a rotas protegidas (\code{/me}, \code{/upload}, \code{/download}), a assinatura recebida é comparada à esperada por meio da função de tempo constante \code{hmac.compare\_digest}, evitando vazamento de informação por variações de microssegundos (\textit{timing attacks}) (Aumasson, 2024).
+O valor transportado no cookie segue a estrutura \code{<payload\_base64url>} seguido de ponto e \code{<assinatura\_hex>}, em que o \textit{payload} carrega usuário (\code{sub}) e instante de expiração (\code{exp}) autenticados por um \textbf{Código de Autenticação de Mensagem} (\textit{Hash-based Message Authentication Code} -- \code{HMAC-SHA-256}) calculado com chave secreta mantida exclusivamente na variável de ambiente \code{HMAC\_SECRET\_KEY}. Na verificação de cada requisição a rotas protegidas (\code{/me}, \code{/upload}, \code{/download}), a assinatura recebida é comparada à esperada por meio da função de tempo constante \code{hmac.compare\_digest}, evitando vazamento de informação por variações de microssegundos (\textit{timing attacks}) (Aumasson, 2024).
 
 Nos testes reais, o token legítimo retornou \code{200 OK} em \code{GET /me}, enquanto a alteração de apenas um caractere na assinatura (\code{...569} para \code{...560}) foi rejeitada imediatamente com \code{401 Unauthorized}. A Figura~\ref{fig:etapa07-cookie} comprova a inspeção visual dos atributos do cookie no navegador, posteriormente revalidados sobre HTTPS TLS 1.3 no Firefox durante a integração.
 
@@ -153,7 +155,7 @@ Nos testes reais, o token legítimo retornou \code{200 OK} em \code{GET /me}, en
 Mesmo com transporte criptografado e autenticação forte, se alguém copiar o disco rígido do servidor, arquivos salvos em claro ficariam expostos. Para proteger os documentos em repouso adotou-se a técnica de \textbf{cifragem em envelope} (\textit{Envelope Encryption}) com \textbf{Cifragem Autenticada com Dados Associados} (\textit{Authenticated Encryption with Associated Data} -- AEAD) usando \code{AES-256-GCM} da biblioteca \code{cryptography} (Aumasson, 2024):
 \begin{alineas}
   \item a cada envio (\code{POST /upload}), gera-se uma chave aleatória exclusiva de 256 bits para aquele arquivo, denominada \textbf{Chave de Cifragem de Dados} (\textit{Data Encryption Key} -- DEK), e um número único de uso irrepetível (\textbf{nonce}) de 12 bytes via gerador criptográfico do sistema (\code{os.urandom(12)});
-  \item o documento é cifrado com \code{AES-256-GCM} vinculando o identificador do arquivo como dado associado autenticado (\code{AAD = file\_id}), gravando em \code{app/storage/<file\_id>.enc} exatamente \code{nonce (12 B) || texto cifrado || tag de autenticação (16 B)};
+  \item o documento é cifrado com \code{AES-256-GCM} vinculando o identificador do arquivo como dado associado autenticado (\code{AAD = file\_id}), gravando em \code{app/storage/\allowbreak<file\_id>.enc} exatamente \code{nonce (12 B) || texto cifrado || tag de autenticação (16 B)};
   \item a DEK nunca é salva em claro: ela própria é cifrada com uma \textbf{Chave Mestra} (\textit{Key Encryption Key} -- KEK) de 256 bits armazenada fora do repositório (\code{../cartorio-norte-secrets/master.key}, montada em \code{:ro} no contêiner);
   \item no \code{GET /download/\{file\_id\}}, a aplicação decifra a DEK com a KEK e verifica integralmente a \textbf{tag de autenticação} antes de liberar qualquer byte ao cliente.
 \end{alineas}
@@ -163,6 +165,6 @@ Nos ensaios executados, dois uploads consecutivos de um documento sintético de 
 \section{Integração Ponta a Ponta e Congelamento Estável (v1.0-parte1)}
 \label{sec:integracao}
 
-Concluídas as duas trilhas em paralelo, realizou-se o Checkpoint de Integração conectando o contêiner \code{cartorio-norte-app} (sem porta exposta ao host, acessível apenas pela rede interna Docker na porta \code{8000}) atrás do proxy reverso \code{cartorio-norte-nginx}. Durante a auditoria de integração, aplicou-se endurecimento adicional em \code{app/main.py}: sanitização do nome do arquivo no cabeçalho \code{Content-Disposition}, envio das mesmas diretivas de segurança no \code{POST /logout}, persistência do SQLite no volume de armazenamento e validação defensiva dos cabeçalhos \code{X-Client-Verify} e \code{X-Client-Cert-DN} com sobrescrita obrigatória no Nginx (bloqueando falsificação de cabeçalhos em rotas públicas).
+Concluídas as duas trilhas em paralelo, realizou-se o Checkpoint de Integração conectando o contêiner \code{cartorio-norte-app} (sem porta exposta ao host, acessível apenas pela rede interna Docker na porta \code{8000}) atrás do proxy reverso \code{cartorio-norte-nginx}. Durante a auditoria de integração, aplicou-se endurecimento adicional em \code{app/main.py}: sanitização do nome do arquivo no cabeçalho \code{Content-Disposition}, envio das mesmas diretivas de segurança na rota \code{POST /logout}, persistência do SQLite no volume de armazenamento e validação defensiva dos cabeçalhos \code{X-Client-Verify} e \code{X-Client-Cert-DN} com sobrescrita obrigatória no Nginx (bloqueando falsificação de cabeçalhos em rotas públicas).
 
 Todo o fluxo -- acesso HTTPS TLS 1.3 com HSTS, cadastro, login com cookie \code{Secure} validado no Firefox, upload/download AEAD com detecção de adulteração de 1 byte e acesso mTLS em \code{/admin} -- foi validado integralmente e congelado na tag Git \code{v1.0-parte1} (\code{fa45193}), pré-requisito obrigatório para iniciar o laboratório de falhas controladas.

@@ -1,11 +1,11 @@
 % Configuração tipográfica e estrutural — Perfil ABNT NBR 10719:2015
-% Mecanismo: LuaLaTeX (TeX Live 2025) | Somente anverso | Espaçamento simples [R]
-% Escolhas editoriais [E]: Latin Modern 12 pt / reduzida 10 pt, recuo 1,25 cm.
+% Mecanismo: XeLaTeX (TeX Live 2025) | Somente anverso | Espaçamento simples [R]
+% Escolhas editoriais [E]: Latin Modern 12 pt / reduzida 10 pt, DejaVu Sans Mono, recuo 1,25 cm.
 
 \usepackage{fontspec}
 \setmainfont{Latin Modern Roman}
 \setsansfont{Latin Modern Sans}
-\setmonofont{Latin Modern Mono}[Scale=0.86]
+\setmonofont{DejaVu Sans Mono}[Scale=0.78]
 
 \usepackage{babel}
 \babelprovide[import,main]{brazilian}
@@ -61,8 +61,13 @@
 \newlist{alineas}{enumerate}{1}
 \setlist[alineas]{label=\alph*),leftmargin=1.8cm,itemsep=2pt,topsep=4pt,parsep=0pt}
 
+% Numeração sequencial ABNT para figuras, tabelas, quadros e equações
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
+\counterwithout{equation}{chapter}
+
 % Quadros (ilustrações textuais/comparativas separadas de tabelas numéricas — IBGE 1993)
-\DeclareCaptionType[fileext=loq,placement=htbp,name=Quadro]{quadro}[Lista de Quadros]
+\DeclareCaptionType[fileext=loq,placement=htbp,within=none]{quadro}[Quadro][LISTA DE QUADROS]
 \captionsetup{
   font=small,
   labelfont=bf,
@@ -83,7 +88,7 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 
 % Destaque discreto em código inline
-\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\code}[1]{\texttt{#1}}
 
 % Seções primárias via contador chapter, sem rótulo impresso "Capítulo" (NBR 6024:2012)
 % Títulos sem indicativo numérico centralizados (NBR 10719:2015)
@@ -131,4 +136,3 @@
   \renewcommand{\figurename}{Figura}%
   \renewcommand{\tablename}{Tabela}%
 }
-\renewcommand{\listquadroname}{LISTA DE QUADROS}
