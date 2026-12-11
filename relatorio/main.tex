@@ -1,0 +1,24 @@
+\documentclass[12pt,a4paper,oneside]{report}
+
+\input{configuracao}
+
+\begin{document}
+
+% Elementos externos e pré-textuais (sem numeração visível; contagem inicia na Folha de Rosto)
+\pagestyle{empty}
+\input{secoes/00-pretextuais}
+
+% Elementos textuais (numeração arábica visível a partir da primeira folha textual)
+\clearpage
+\ativarpaginacao
+
+\input{secoes/01-introducao}
+\input{secoes/02-construcao-parte1}
+\input{secoes/03-falhas-parte2}
+\input{secoes/04-declaracao-ia}
+\input{secoes/05-consideracoes}
+
+% Elementos pós-textuais (paginação contínua, listados no Sumário)
+\input{secoes/06-postextuais}
+
+\end{document}

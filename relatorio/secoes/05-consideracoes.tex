@@ -1,0 +1,15 @@
+\chapter{CONSIDERAÇÕES FINAIS}
+\label{sec:consideracoes}
+
+O projeto alcançou integralmente todos os objetivos propostos para a \textbf{Ficha 04} (\code{docs.cartorio-norte.lab}), tanto na construção de um ambiente web seguro integrado (Etapas 1 a 8 e versão estável \code{v1.0-parte1}) quanto na demonstração empírica das sete falhas controladas (Falhas 1 a 7). Todas as medições, capturas e verificações comprovaram que a segurança de uma aplicação web não resulta de um único controle isolado, mas da articulação coerente entre infraestrutura de chaves públicas, configuração estrita do transporte TLS 1.3, proteção de credenciais, autenticação de sessão e cifragem autenticada de dados em repouso.
+
+Do ponto de vista de aprendizado prático, os experimentos revelaram nuances que raramente ficam evidentes apenas na teoria:
+\begin{alineas}
+  \item o bloqueio rigoroso imposto pelo cabeçalho HSTS sobre erros de certificado (Falha 1) e a necessidade de ativar explicitamente a checagem de nome de domínio em ferramentas de diagnóstico como \code{openssl s\_client};
+  \item o risco de incompatibilidade silenciosa causado por validadores TLS com níveis distintos de rigor frente à RFC 5280 (Falha 2);
+  \item a existência de uma janela real entre revogar um certificado na autoridade certificadora e efetivar o bloqueio no servidor web (Falha 3), somada a efeitos colaterais de montagens de arquivo único em contêineres;
+  \item a eliminação estrutural de ataques a cifras CBC (\code{BEAST} e \code{LUCKY13}) quando se restringe o servidor ao TLS 1.3 exclusivo (Falha 4);
+  \item a diferença de mais de seis ordens de grandeza entre funções de hash rápidas sem sal e o Argon2id calibrado no hardware real (Falha 5), bem como a destruição imediata da confidencialidade causada pelo reuso de nonce no AES-256-GCM (Falha 6) e a exposição trivial de sessões sem HTTPS, flags de cookie e HMAC (Falha 7).
+\end{alineas}
+
+Como limitações inerentes ao escopo acadêmico de laboratório isolado, destacam-se a custódia manual da CA Raiz em diretório local (em vez de um Módulo de Segurança de Hardware -- HSM), o uso de CRL recarregada manualmente no Nginx (sem \textit{OCSP stapling} ou rotação automatizada) e a persistência de metadados em SQLite voltada a baixa concorrência. Para uma eventual evolução rumo a um ambiente de produção, recomenda-se automatizar a renovação de certificados e a distribuição de listas de revogação (montando diretórios dedicados nos contêineres), adotar cofre de segredos gerenciado para a KEK e a chave HMAC, e incorporar testes automatizados de regressão TLS (\code{testssl.sh}) e de validação estrita (\code{VERIFY\_X509\_STRICT}) na esteira de integração contínua.

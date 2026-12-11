@@ -1,0 +1,53 @@
+\chapter{INTRODUÇÃO}
+\label{sec:introducao}
+
+Serviços web que manipulam documentos sensíveis -- como certidões, escrituras e cadastros administrativos de um cartório -- dependem de uma cadeia contínua de proteções para garantir três propriedades fundamentais de segurança: \textbf{confidencialidade} (ninguém além dos autorizados lê o conteúdo), \textbf{integridade} (ninguém altera dados em trânsito ou em disco sem detecção imediata) e \textbf{autenticidade} (tanto o usuário sabe com certeza que fala com o servidor legítimo quanto o servidor consegue identificar quem está tentando acessar áreas restritas). Na prática, porém, proteger apenas o ``cadeado'' do navegador não basta: se a senha do usuário for armazenada de forma fraca, se o cookie de sessão puder ser copiado ou falsificado, se um certificado vazado continuar sendo aceito ou se os arquivos ficarem legíveis no disco do servidor, todo o sistema pode ser comprometido por um único elo fraco (Ristić, 2022; Aumasson, 2024).
+
+Este relatório documenta o projeto prático \textbf{Servidor Web Seguro e Laboratório de Falhas Controladas}, desenvolvido pela dupla Lorena Strobel Campos e Mateus de Souza Arruda na disciplina de Segurança de Sistemas de Computação do Instituto Federal de Educação, Ciência e Tecnologia de Mato Grosso (IFMT -- Campus Cuiabá), sob orientação do Prof. Ruy de Oliveira. Para que qualquer leitor compreenda o trabalho de forma autocontida -- sem precisar recorrer a arquivos externos de código ou registros de terminal --, cada conceito criptográfico é explicado em linguagem acessível antes de apresentar as decisões técnicas e os resultados reais medidos em laboratório.
+
+\section{Objetivo e Escopo}
+\label{sec:objetivo-escopo}
+
+O objetivo principal do projeto foi construir, em laboratório isolado e com dados cem por cento sintéticos, um portal web fictício denominado \textbf{Cartório Norte} (\code{docs.cartorio-norte.lab}) protegido de ponta a ponta e, em seguida, provocar deliberadamente \textbf{sete falhas controladas} -- uma por vez, em ramificações isoladas de controle de versão -- para observar empiricamente como cada falha se manifesta, como é detectada e como se comprova o retorno ao estado seguro. Como destaca o enunciado oficial da disciplina, a finalidade não é apenas ``fazer funcionar'', mas compreender profundamente por que cada proteção existe.
+
+Para garantir isolamento, segurança operacional e reprodutibilidade, foram obedecidas quatro restrições obrigatórias:
+\begin{alineas}
+  \item nenhum algoritmo criptográfico próprio foi implementado, utilizando-se exclusivamente bibliotecas e ferramentas auditadas de mercado (\code{OpenSSL}, \code{Nginx}, \code{cryptography} em Python e \code{argon2-cffi});
+  \item nenhuma chave privada, senha, chave mestra ou banco de dados local foi versionado no repositório Git;
+  \item todos os testes de falha foram executados exclusivamente no ambiente local da equipe, com credenciais e documentos inteiramente fictícios;
+  \item todas as evidências numéricas, saídas de comando e capturas de tela deste relatório provêm de execuções reais nas máquinas da dupla, registradas cronologicamente no diretório \code{caderno/} do repositório público do projeto (\url{https://github.com/lorena-strobel/cartorio-norte-tls}).
+\end{alineas}
+
+\section{Ficha de Configuração Designada (Ficha 04)}
+\label{sec:ficha-04}
+
+Cada dupla da disciplina recebeu uma ficha única de requisitos técnicos. Todas as decisões de arquitetura, emissão de certificados, configuração do servidor web, calibração de senhas e auditorias deste projeto seguiram rigorosamente os parâmetros da \textbf{Ficha 04}, sintetizados no Quadro~\ref{qua:ficha04}.
+
+\begin{quadro}[htbp]
+  \centering
+  \caption{Parâmetros obrigatórios da Ficha 04 adotados em todo o projeto}
+  \label{qua:ficha04}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{4.6cm}Y@{}}
+    \toprule
+    \textbf{Parâmetro} & \textbf{Especificação obrigatória (Ficha 04)} \\
+    \midrule
+    Domínio principal & \code{docs.cartorio-norte.lab} \\
+    Nomes alternativos (SAN) & \code{docs.cartorio-norte.lab}; \code{docs-int.cartorio-norte.lab}; IPv6 \code{fd00::20} \\
+    Validade dos certificados & Raiz: 8 anos · Intermediária: 4 anos · Servidor: 60 dias · Cliente: 14 dias \\
+    Algoritmos de assinatura & Autoridades certificadoras, servidor e cliente: \code{ECDSA P-256} (\code{prime256v1}) \\
+    Protocolo TLS & Exclusivamente \code{TLS 1.3} (rejeitar TLS 1.2, 1.1 e 1.0, exceto na Falha 4) \\
+    Curvas ECDH (grupos) & \code{X25519} \\
+    Suítes de cifra (TLS 1.3) & \code{TLS\_AES\_128\_GCM\_SHA256}, \code{TLS\_AES\_256\_GCM\_SHA384} e \code{TLS\_CHACHA20\_POLY1305\_SHA256} \\
+    Meta de tempo do Argon2id & Aproximadamente 400~ms · memória máx. 512~MiB · 2~threads (hardware real da equipe) \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir do enunciado oficial da disciplina (2026).}
+\end{quadro}
+
+\section{Divisão do Trabalho e Organização do Relatório}
+\label{sec:organizacao}
+
+A dupla organizou o desenvolvimento em duas trilhas complementares com marcos obrigatórios de integração e revisão cruzada: Mateus de Souza Arruda conduziu a trilha de infraestrutura criptográfica e rede (Etapas 2 a 5 e Falhas 1 a 4), enquanto Lorena Strobel Campos conduziu a trilha de aplicação web, autenticação e cifragem em repouso (Etapas 6 a 8 e Falhas 5 a 7). A Etapa 1, o Checkpoint de Integração da Parte 1 (versão estável \code{v1.0-parte1}), a revisão de segurança do repositório e a elaboração deste relatório foram realizados em conjunto.
+
+O restante deste documento está organizado em quatro seções: a Seção~\ref{sec:construcao} explica a arquitetura completa e a construção das oito etapas da Parte 1 (incluindo a justificativa da política de atualização da lista de revogação); a Seção~\ref{sec:falhas} analisa os experimentos, resultados reais e correções das sete falhas controladas da Parte 2; a Seção~\ref{sec:ia} apresenta a declaração transparente de uso de inteligência artificial e a análise crítica dos erros observados; e a Seção~\ref{sec:consideracoes} sintetiza os aprendizados, limites e recomendações finais.

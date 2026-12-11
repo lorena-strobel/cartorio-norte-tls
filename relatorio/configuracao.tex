@@ -1,0 +1,138 @@
+% Configuração tipográfica e estrutural — Perfil ABNT NBR 10719:2015
+% Mecanismo: XeLaTeX (TeX Live 2025) | Somente anverso | Espaçamento simples [R]
+% Escolhas editoriais [E]: Latin Modern 12 pt / reduzida 10 pt, DejaVu Sans Mono, recuo 1,25 cm.
+
+\usepackage{fontspec}
+\setmainfont{Latin Modern Roman}
+\setsansfont{Latin Modern Sans}
+\setmonofont{DejaVu Sans Mono}[Scale=0.78]
+
+\usepackage{babel}
+\babelprovide[import,main]{brazilian}
+
+\usepackage[left=3cm,right=2cm,top=3cm,bottom=2cm]{geometry}
+\usepackage{setspace}
+\usepackage{indentfirst}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage{caption}
+\usepackage[hidelinks,breaklinks=true]{hyperref}
+
+% Metadados PDF reais
+\hypersetup{
+  pdftitle={Servidor Web Seguro e Laboratório de Falhas Controladas (Ficha 04)},
+  pdfauthor={Lorena Strobel Campos; Mateus de Souza Arruda},
+  pdfsubject={Relatório Técnico-Científico — Segurança de Sistemas de Computação (IFMT)},
+  pdfkeywords={TLS 1.3; PKI; mTLS; CRL; Argon2id; HMAC-SHA-256; AES-256-GCM; Ficha 04},
+  pdflang={pt-BR}
+}
+
+% Espaçamento e parágrafos (NBR 10719:2015, 5.1)
+\singlespacing
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+\setcounter{secnumdepth}{4}
+\setcounter{tocdepth}{3}
+
+% Tolerância moderada para mitigar ausência de padrões hyph-pt no TeX Live local [E]
+\emergencystretch=1.8em
+
+% Fonte reduzida uniforme (10 pt) para legendas, fontes, notas, paginação e citações longas
+\newcommand{\reduzida}{\fontsize{10}{12}\selectfont}
+\renewcommand{\footnotesize}{\fontsize{10}{12}\selectfont}
+\renewcommand{\footnoterule}{\kern-3pt\hrule width 5cm\kern2.6pt}
+
+% Ambiente para citação direta longa (> 3 linhas — NBR 10520:2023 [R]: recuo 4 cm)
+\newenvironment{citacaolonga}{%
+  \begin{list}{}{\setlength{\leftmargin}{4cm}\setlength{\rightmargin}{0pt}}%
+  \item\reduzida\singlespacing
+}{\end{list}}
+
+% Ambiente de alíneas (NBR 6024:2012)
+\newlist{alineas}{enumerate}{1}
+\setlist[alineas]{label=\alph*),leftmargin=1.8cm,itemsep=2pt,topsep=4pt,parsep=0pt}
+
+% Numeração sequencial ABNT para figuras, tabelas, quadros e equações
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
+\counterwithout{equation}{chapter}
+
+% Quadros (ilustrações textuais/comparativas separadas de tabelas numéricas — IBGE 1993)
+\DeclareCaptionType[fileext=loq,placement=htbp,within=none]{quadro}[Quadro][LISTA DE QUADROS]
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  labelsep=endash,
+  justification=centering,
+  singlelinecheck=false,
+  skip=4pt
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=top}
+\captionsetup[quadro]{position=top}
+
+% Macro de fonte inferior (10 pt, obrigatória abaixo de figuras, quadros e tabelas)
+\newcommand{\fonte}[1]{\par\vspace{3pt}{\reduzida\noindent\textbf{Fonte:} #1\par}}
+
+% Coluna tabularx alinhada à esquerda com quebra limpa
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Destaque discreto em código inline
+\newcommand{\code}[1]{\texttt{#1}}
+
+% Seções primárias via contador chapter, sem rótulo impresso "Capítulo" (NBR 6024:2012)
+% Títulos sem indicativo numérico centralizados (NBR 10719:2015)
+\makeatletter
+\def\@makechapterhead#1{%
+  {\parindent\z@\raggedright\normalfont\normalsize\bfseries
+   \ifnum\c@secnumdepth>\m@ne\thechapter\space\fi
+   #1\par\nobreak\vskip\baselineskip}}
+\def\@makeschapterhead#1{%
+  {\parindent\z@\centering\normalfont\normalsize\bfseries
+   #1\par\nobreak\vskip\baselineskip}}
+\renewcommand\section{\@startsection{section}{1}{0pt}%
+  {-1.2\baselineskip}{0.8\baselineskip}{\normalfont\normalsize\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{0pt}%
+  {-\baselineskip}{0.6\baselineskip}{\normalfont\normalsize\bfseries\itshape}}
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{0pt}%
+  {-0.8\baselineskip}{0.5\baselineskip}{\normalfont\normalsize\itshape}}
+
+% Paginação NBR 10719:2015: pré-textuais contados sem número; textual com arábicos no canto superior direito
+\def\ps@relatorio{%
+  \let\@mkboth\@gobbletwo
+  \def\@oddhead{\hfil\reduzida\thepage}%
+  \let\@evenhead\@oddhead
+  \def\@oddfoot{}\def\@evenfoot{}}
+\let\ps@plain\ps@empty
+\newcommand{\ativarpaginacao}{\let\ps@plain\ps@relatorio\pagestyle{relatorio}}
+
+% Bibliografia manual auditada conforme NBR 6023:2025:
+% alinhada à esquerda, espaço simples, uma linha em branco entre entradas
+\renewenvironment{thebibliography}[1]{%
+  \chapter*{REFERÊNCIAS}%
+  \addcontentsline{toc}{chapter}{REFERÊNCIAS}%
+  \singlespacing\raggedright
+  \begin{list}{}{\setlength{\leftmargin}{0pt}%
+    \setlength{\itemindent}{0pt}\setlength{\itemsep}{\baselineskip}%
+    \setlength{\parsep}{0pt}}}%
+  {\end{list}}
+\makeatother
+
+% Nomes dos títulos pré-textuais automáticos em caixa alta (NBR 10719 / NBR 6027)
+\addto\captionsbrazilian{%
+  \renewcommand{\contentsname}{SUMÁRIO}%
+  \renewcommand{\listfigurename}{LISTA DE ILUSTRAÇÕES}%
+  \renewcommand{\listtablename}{LISTA DE TABELAS}%
+  \renewcommand{\figurename}{Figura}%
+  \renewcommand{\tablename}{Tabela}%
+}

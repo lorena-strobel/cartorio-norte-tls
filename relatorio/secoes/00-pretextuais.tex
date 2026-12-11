@@ -1,0 +1,99 @@
+% =========================================================================
+% CAPA (elemento externo opcional — NÃO entra na contagem de páginas)
+% =========================================================================
+\begin{titlepage}
+\begin{center}
+  {\bfseries INSTITUTO FEDERAL DE EDUCAÇÃO, CIÊNCIA E TECNOLOGIA DE MATO GROSSO}\par
+  CAMPUS CUIABÁ\par
+  BACHARELADO EM ENGENHARIA DA COMPUTAÇÃO\par
+  \vspace{2.5cm}
+  LORENA STROBEL CAMPOS\par
+  MATEUS DE SOUZA ARRUDA\par
+  \vfill
+  {\bfseries SERVIDOR WEB SEGURO E LABORATÓRIO DE FALHAS CONTROLADAS:}\par
+  {\bfseries IMPLEMENTAÇÃO INTEGRADA E ANÁLISE EXPERIMENTAL DA FICHA 04}\par
+  {\ttfamily \url{https://github.com/lorena-strobel/cartorio-norte-tls}}\par
+  \vfill
+  Cuiabá -- MT\par
+  2026\par
+\end{center}
+\end{titlepage}
+
+% =========================================================================
+% FOLHA DE ROSTO (elemento pré-textual obrigatório — inicia a contagem = 1)
+% =========================================================================
+\setcounter{page}{1}
+\begin{center}
+  {\bfseries INSTITUTO FEDERAL DE EDUCAÇÃO, CIÊNCIA E TECNOLOGIA DE MATO GROSSO -- CAMPUS CUIABÁ}\par
+  Disciplina: Segurança de Sistemas de Computação\par
+  Projeto Prático: Servidor Web Seguro e Laboratório de Falhas Controladas (Ficha 04)\par
+  \vspace{3.0cm}
+  {\bfseries SERVIDOR WEB SEGURO E LABORATÓRIO DE FALHAS CONTROLADAS:}\par
+  IMPLEMENTAÇÃO INTEGRADA E ANÁLISE EXPERIMENTAL DA FICHA 04\par
+  \vspace{2.0cm}
+  Lorena Strobel Campos\par
+  Mateus de Souza Arruda\par
+  \vspace{1.2cm}
+  \begin{flushright}
+  \begin{minipage}{8.5cm}
+  \reduzida\singlespacing
+  Relatório técnico-científico final apresentado à disciplina de Segurança de Sistemas de Computação do curso de Bacharelado em Engenharia da Computação do Instituto Federal de Educação, Ciência e Tecnologia de Mato Grosso (IFMT -- Campus Cuiabá), sob orientação do Prof. Ruy de Oliveira.
+  \end{minipage}
+  \end{flushright}
+  \vfill
+  Cuiabá -- MT\par
+  2026\par
+\end{center}
+\clearpage
+
+% =========================================================================
+% RESUMO (NBR 6028:2021 — parágrafo único informativo, 150 a 500 palavras)
+% =========================================================================
+\chapter*{RESUMO}
+
+\noindent Este relatório apresenta a construção, a integração e a validação experimental de um servidor web seguro e de um laboratório de falhas controladas desenvolvidos em ambiente isolado com dados cem por cento sintéticos para a disciplina de Segurança de Sistemas de Computação (IFMT), seguindo estritamente os parâmetros da Ficha 04 (\code{docs.cartorio-norte.lab}). O objetivo central consistiu não apenas em colocar os controles criptográficos em funcionamento, mas em compreender e comprovar empiricamente por que cada camada de defesa é indispensável. Na Parte 1, construiu-se uma infraestrutura de chaves públicas própria em dois níveis com criptografia de curva elíptica ECDSA P-256 (autoridade certificadora raiz mantida offline com validade de 8 anos e intermediária restrita por \code{pathlen:0} com validade de 4 anos), emitiram-se certificados para o servidor (60 dias, com nomes alternativos e endereço IPv6 \code{fd00::20}) e para o administrador em autenticação mútua (14 dias, pacote PKCS\#12), implantou-se lista de certificados revogados publicada via HTTP e conectou-se um proxy reverso Nginx em Docker (exclusivamente TLS 1.3, troca de chaves \code{X25519}, três suítes autenticadas e HSTS) a uma aplicação FastAPI com proteção de senhas por Argon2id calibrado no hardware da equipe (512~MiB, 2 iterações, 2 threads, média exata de 400,0~ms), cookies de sessão assinados com HMAC-SHA-256 e cifragem em repouso em envelope com AES-256-GCM. Na Parte 2, injetaram-se sete falhas isoladas em ramificações Git dedicadas, registrando hipóteses prévias, evidências reais e retestes: certificado expirado e domínio divergente bloqueados sob HSTS; intermediária sem restrições aceita por clientes permissivos e rejeitada por validadores estritos (erro 92); revogação de certificado administrativo com medição da janela pré-recarga (200,5~s) e do tempo de rejeição pós-recarga (1,460~s); rebaixamento temporário para TLS 1.0 a 1.2 com suítes CBC expondo BEAST e LUCKY13 no \code{testssl.sh}; ataque de dicionário demonstrando vantagem superior a 1,1 milhão de vezes para MD5 e SHA-256 sem sal frente ao Argon2id; prova matemática de cancelamento de fluxo por reuso de nonce no AES-256-GCM; e interceptação de cookie em texto claro no Wireshark com forja de identidade bloqueada pelo HMAC. Os resultados comprovam a eficácia da defesa em profundidade e a necessidade de validação contínua de configuração.
+
+\par\medskip
+\noindent\textbf{Palavras-chave:} segurança web; TLS 1.3; infraestrutura de chaves públicas; revogação de certificados; Argon2id; cifragem autenticada; falhas controladas.
+\clearpage
+
+% =========================================================================
+% LISTAS PRÉ-TEXTUAIS (não entram no Sumário — NBR 6027:2012)
+% =========================================================================
+\listoffigures
+\clearpage
+
+\listofquadros
+\clearpage
+
+\listoftables
+\clearpage
+
+\chapter*{LISTA DE ABREVIATURAS E SIGLAS}
+\noindent\begin{tabularx}{\textwidth}{@{}L{2.8cm}Y@{}}
+AEAD & \textit{Authenticated Encryption with Associated Data} (Cifragem Autenticada com Dados Associados) \\
+AES-GCM & \textit{Advanced Encryption Standard -- Galois/Counter Mode} \\
+CA & \textit{Certificate Authority} (Autoridade Certificadora) \\
+CBC & \textit{Cipher Block Chaining} (Modo de Encadeamento de Blocos) \\
+CDP & \textit{CRL Distribution Points} (Pontos de Distribuição da CRL) \\
+CRL & \textit{Certificate Revocation List} (Lista de Certificados Revogados) \\
+CSRF & \textit{Cross-Site Request Forgery} (Falsificação de Requisição entre Sites) \\
+DEK & \textit{Data Encryption Key} (Chave de Cifragem de Dados) \\
+ECDH & \textit{Elliptic-Curve Diffie-Hellman} (Troca de Chaves por Curvas Elípticas) \\
+ECDSA & \textit{Elliptic Curve Digital Signature Algorithm} (Assinatura Digital por Curva Elíptica) \\
+HMAC & \textit{Hash-based Message Authentication Code} (Código de Autenticação de Mensagem) \\
+HSTS & \textit{HTTP Strict Transport Security} (Política Estrita de Transporte HTTPS) \\
+KEK & \textit{Key Encryption Key} (Chave Mestra de Cifragem de Chaves) \\
+mTLS & \textit{Mutual Transport Layer Security} (TLS com Autenticação Mútua) \\
+PKI & \textit{Public Key Infrastructure} (Infraestrutura de Chaves Públicas) \\
+SAN & \textit{Subject Alternative Name} (Nome Alternativo do Titular do Certificado) \\
+TLS & \textit{Transport Layer Security} (Segurança da Camada de Transporte) \\
+XOR & \textit{Exclusive OR} (Operação Lógica OU Exclusivo) \\
+XSS & \textit{Cross-Site Scripting} (Injeção de Script entre Sites) \\
+\end{tabularx}
+\clearpage
+
+% =========================================================================
+% SUMÁRIO (último elemento pré-textual — NBR 6027:2012)
+% =========================================================================
+\tableofcontents

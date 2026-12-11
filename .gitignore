@@ -33,6 +33,7 @@ node_modules/
 *.db
 *.sqlite3
 
-# PDFs de referência e uploads criptografados locais
+# PDFs de referência e uploads criptografados locais (exceção: relatório final)
 *.pdf
+!relatorio/relatorio-cartorio-norte-ficha04.pdf
 app/storage/

@@ -1,0 +1,14 @@
+# Arquivos auxiliares de compilação LaTeX (manter somente fontes e PDF final)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.loq
+*.lot
+*.out
+*.synctex.gz
+*.toc
+main.pdf
