@@ -1,10 +1,10 @@
 # Auditoria de Compilação, Conteúdo e Normalização — Relatório Final (Ficha 04)
 
-Data da auditoria: **09/12/2026**
+Data da auditoria: **10/12/2026**
 
 ## 1. Síntese de Entrega
 
-- **Documento e versão:** Relatório Técnico-Científico Final — *Servidor Web Seguro e Laboratório de Falhas Controladas: Implementação Integrada e Análise Experimental da Ficha 04* (`relatorio-cartorio-norte-ficha04.pdf`, 31 páginas físicas / 30 páginas numeradas a partir da folha de rosto).
+- **Documento e versão:** Relatório Técnico-Científico Final — *Servidor Web Seguro e Laboratório de Falhas Controladas: Implementação Integrada e Análise Experimental da Ficha 04* (`relatorio-cartorio-norte-ficha04.pdf`, 32 páginas físicas / 31 páginas numeradas a partir da folha de rosto).
 - **Perfil aplicado e manual institucional:** ABNT NBR 10719:2015 (somente anverso, espaçamento simples, margens 3/2 cm, sem manual institucional próprio de relatório além do enunciado oficial da disciplina e orientação de sala de aula por linguagem acessível e autocontida).
 - **Normas/edições verificadas em:** 09/12/2026 — NBR 10719:2015, NBR 10520:2023, NBR 6023:2025 (3ª ed.), NBR 6028:2021, NBR 6024:2012, NBR 6027:2012 e IBGE (3ª ed., 1993).
 - **Ferramentas e comando executado:** `XeTeX 3.141592653-2.6-0.999997` (TeX Live 2025/Debian), `babel-brazilian`, `fontspec` (Latin Modern Roman/Sans + DejaVu Sans Mono), `tikz`, `booktabs`, `pdftoppm`, `pdfinfo`. Comando: 3 passadas consecutivas de `xelatex -interaction=nonstopmode -halt-on-error -file-line-error main.tex`.

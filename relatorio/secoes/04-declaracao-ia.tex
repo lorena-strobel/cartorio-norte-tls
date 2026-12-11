@@ -1,29 +1,76 @@
 \chapter{DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL E ANÁLISE CRÍTICA}
 \label{sec:ia}
 
-Em conformidade com a Seção 8 do enunciado oficial da disciplina, declara-se que ferramentas de inteligência artificial generativa (Google Gemini / agente de apoio em linha de comando) foram utilizadas pela dupla exclusivamente como \textbf{apoio conceitual, planejamento de divisão de trilhas, revisão de configurações e estruturação editorial em LaTeX}. Conforme as regras estabelecidas, \textbf{nenhuma evidência foi gerada, simulada ou fabricada por IA}: todas as chaves privadas, certificados, listas de revogação, benchmarks Argon2id, auditorias \code{testssl.sh}, capturas do navegador Firefox, capturas do Wireshark e testes das sete falhas foram executados integralmente nas máquinas reais da dupla, com senhas e chaves privadas sempre isoladas fora do histórico Git e da conversa com a IA.
+Em conformidade com a Seção 8 do enunciado oficial da disciplina, declara-se que ferramentas de inteligência artificial generativa -- especificamente \textbf{Google Gemini} (divisão inicial de responsabilidades), \textbf{Antigravity IDE} (apoio na Trilha B) e \textbf{Antigravity CLI} (apoio na Trilha A e diagramação ABNT em LaTeX) -- foram utilizadas pela dupla exclusivamente como \textbf{apoio conceitual, planejamento incremental por etapas e falhas, revisão de configurações e estruturação editorial}. Conforme as regras estabelecidas, \textbf{nenhuma evidência foi gerada, simulada ou fabricada por IA}: todas as chaves privadas, certificados, listas de revogação, auditorias \code{testssl.sh}, validações em cinco clientes TLS e capturas do Firefox da Trilha A foram executados na máquina \textbf{Linux (Ubuntu)} de Mateus de Souza Arruda (com passphrases digitadas manualmente fora do contexto da IA), e todas as medições Argon2id, testes HTTP/HMAC/AEAD, provas de XOR, ataque de dicionário e captura do Wireshark da Trilha B foram executados na máquina \textbf{Windows 11} (\code{Intel Core i7-1355U}, 15,63~GiB RAM) de Lorena Strobel Campos. O registro detalhado encontra-se também em \code{caderno/declaracao-uso-ia.md} no repositório (\url{https://github.com/lorena-strobel/cartorio-norte-tls}).
 
-\section{Principais Prompts Utilizados}
+\section{Principais Prompts Utilizados (Trilhas A e B)}
 \label{sec:ia-prompts}
 
-O uso de IA concentrou-se em quatro momentos representativos do ciclo de trabalho:
-\begin{alineas}
-  \item \textbf{Planejamento e alinhamento ao enunciado:} solicitação de leitura do PDF oficial para modelar a divisão paralela de tarefas entre a Trilha A (PKI/TLS/Nginx) e a Trilha B (FastAPI/Argon2id/HMAC/AEAD) e criar regras locais de escopo estrito à Ficha 04;
-  \item \textbf{Modelagem passo a passo da Parte 1:} pedidos de revisão de arquivos \code{openssl.cnf}, contrato de integração entre Nginx e FastAPI (\code{INTEGRACAO.md}) e auditoria de higiene do \code{.gitignore} antes de cada commit;
-  \item \textbf{Planejamento e auditoria da Parte 2:} estruturação de planos de execução isolados por branch (\code{falha-1} a \code{falha-7}) respeitando o ciclo hipótese prévia $\rightarrow$ execução $\rightarrow$ evidência $\rightarrow$ correção $\rightarrow$ reteste;
-  \item \textbf{Diagramação do relatório final:} organização normativa em LaTeX (perfil ABNT NBR 10719:2015) a partir das evidências reais já consolidadas em \code{caderno/}.
-\end{alineas}
+Para transparência e rastreabilidade, os Quadros~\ref{qua:prompts-a} e~\ref{qua:prompts-b} resumem os principais prompts conceituais e de planejamento empregados por cada integrante ao longo das duas trilhas.
 
-\section{Análise Crítica: Onde a IA Errou ou Divergiu da Prática}
+\begin{quadro}[htbp]
+  \centering
+  \caption{Principais prompts utilizados na Trilha A (Mateus de Souza Arruda)}
+  \label{qua:prompts-a}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{3.1cm}YY@{}}
+    \toprule
+    \textbf{Fase / Etapa} & \textbf{Principal prompt / dúvida conceitual} & \textbf{Uso dado à resposta} \\
+    \midrule
+    Setup e Etapa 1 & Analisar o PDF oficial e modelar regras de aderência estrita à Ficha 04 e diretórios do projeto. & Criação das pastas canônicas, \code{.gitignore} restritivo, \code{README.md} e \code{etapa-01.md}. \\
+    Etapa 2 (PKI) & Modelar a Etapa 2 por commit e esclarecer se as chaves privadas da CA deveriam ser compartilhadas no Git. & CA Raiz \textit{offline} (8a) e Intermediária \code{pathlen:0} (4a) em ECDSA P-256; chaves privadas nunca versionadas. \\
+    Etapa 3 e Etapa 4 & Modelar certificados servidor/mTLS e avaliar se o Caddy em Docker simplificaria a infraestrutura frente ao Nginx. & Comparativo técnico consolidando o \textbf{Nginx} (CRL nativa e suporte a TLS 1.0–1.2); CRL 7~dias + CDP e revogação de \code{1004}. \\
+    Etapa 5 e Integração & Explicar o papel do \code{testssl.sh}, formular o contrato \code{INTEGRACAO.md} e esclarecer o uso do SQLite na app. & Nginx TLS 1.3/\code{X25519}/HSTS/mTLS + CRL em \code{:ro}, contrato da porta \code{8000}, endurecimento da API e tag \code{v1.0-parte1}. \\
+    Falhas 1 a 4 & Modelar cada falha por commit em branch isolada, confirmar restauração ao estado seguro e política de merge sem \code{rebase}. & Execução isolada de \code{falha-1} a \code{falha-4} (expirado/SAN, intermediária livre, revogação + tempo e downgrade CBC). \\
+    Relatório ABNT & Verificar exigências do enunciado e estruturar o relatório autocontido em LaTeX (ABNT NBR 10719:2015). & Organização modular em \code{relatorio/}, diagrama TikZ, compilação via XeLaTeX e auditoria visual. \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir de \code{caderno/declaracao-uso-ia.md} (2026).}
+\end{quadro}
+
+\begin{quadro}[htbp]
+  \centering
+  \caption{Principais prompts utilizados na Trilha B (Lorena Strobel Campos)}
+  \label{qua:prompts-b}
+  \reduzida
+  \begin{tabularx}{\textwidth}{@{}L{3.1cm}YY@{}}
+    \toprule
+    \textbf{Fase / Etapa} & \textbf{Principal prompt / dúvida conceitual} & \textbf{Uso dado à resposta} \\
+    \midrule
+    Planejamento & Verificar se a Pessoa B conseguiria adiantar a aplicação sem a infraestrutura da Pessoa A pronta. & Desacoplamento entre proxy TLS (Trilha A) e FastAPI (Trilha B), com alinhamento na tabela do \code{README.md}. \\
+    Etapa 6 (Argon2id) & Entender o significado de ``memória máx. 512~MiB'', a necessidade de $\ge$20 testes no hardware real e o papel do SQLite. & Script \code{benchmark\_argon2.py} (24 combinações / 72 execuções) calibrando \code{512~MiB, t=2, p=2} em \code{400,0~ms} e persistência SQLite. \\
+    Etapa 7 (Sessão) & Alinhar a Etapa 7 ao \code{INTEGRACAO.md} e verificar os atributos do cookie no navegador. & Porta \code{8000}, \code{HMAC\_SECRET\_KEY}, \code{hmac.\allowbreak compare\_digest} e inspeção de \code{HttpOnly}/\code{Secure}/\code{SameSite=Lax} no DevTools. \\
+    Etapa 8 (AEAD) & Compreender DEK, KEK externa e AES-256-GCM e comprovar falha ao alterar 1 byte no disco. & \textit{Envelope Encryption} em \code{app/main.py}, KEK externa, \code{app/Dockerfile} e teste de inversão de 1 bit (\code{409 Conflict}). \\
+    Falhas 5, 6 e 7 & Compreender o ataque de dicionário (Falha 5), o reteste do reuso de nonce (Falha 6) e o filtro do Wireshark no Windows (Falha 7). & Scripts isolados \code{falha05}, \code{falha06} e \code{falha07}, captura \code{Pacote 8178} com \code{http \&\& tcp.port == 8001} e retestes. \\
+    Git e Auditoria & Resolver conflito de \code{git pull} e conferir aderência integral das entregas ao enunciado e ao \code{.gitignore}. & Uso de \code{git stash}, separação por branches (\code{etapa-06}..08 e \code{falha-5}..7) e revisão cruzada pré-PR. \\
+    \bottomrule
+  \end{tabularx}
+  \fonte{Elaboração própria a partir de \code{caderno/declaracao-uso-ia.md} (2026).}
+\end{quadro}
+
+\section{Análise Crítica: Onde a IA Errou ou Precisou Ser Corrigida}
 \label{sec:ia-critica}
 
-A execução prática nas máquinas reais revelou quatro limitações concretas em que previsões ou recomendações iniciais da IA falharam ou precisaram ser corrigidas pela verificação empírica da dupla:
+A execução prática nas máquinas reais revelou limitações concretas em ambas as trilhas nas quais sugestões, hipóteses ou códigos gerados pela IA falharam e precisaram ser corrigidos criticamente pela dupla:
 
-\begin{enumerate}[leftmargin=1.4cm,itemsep=4pt,topsep=4pt]
-  \item \textbf{Sugestão inicial de servidor web (Caddy versus Nginx):} no planejamento preliminar, sugeriu-se o Caddy como alternativa igualmente simples ao Nginx. Ao confrontar o requisito da Etapa 4 (validação de CRL em \code{/admin}) e da Falha 4 (habilitar temporariamente TLS 1.0 e 1.1 com CBC), constatou-se que o Caddy 2 não oferece checagem de CRL nativa sem compilação customizada (\code{xcaddy}) e removeu o suporte a TLS 1.0/1.1, exigindo a definição definitiva pelo \textbf{Nginx} em Docker;
-  \item \textbf{Divergência de código de erro na Falha 2 (\code{error 24} previsto versus \code{error 92} real):} ao formular a hipótese da Falha 2, antecipou-se que o OpenSSL rejeitaria a intermediária sem \code{keyUsage} com \code{error 24} (\textit{invalid CA certificate}). Na execução real com OpenSSL 3.5.5 e Python 3.14, o código efetivamente retornado foi o mais específico \textbf{\code{error 92}} (\textit{CA cert does not include key usage extension}), introduzido em versões recentes do OpenSSL 3.x;
-  \item \textbf{Falha do \code{nginx -s reload} na Falha 3 por cache de arquivo único no Docker Desktop (\code{virtiofs}):} o plano inicial previu que sobrescrever \code{ca-bundle.crl.pem} no lugar (\textit{in-place}) preservaria o \textit{inode} e permitiria recarga imediata via \code{nginx -s reload}. Na prática real sob Docker Desktop, quando a CRL cresceu de 966 para 1015 bytes, o driver \code{virtiofs} manteve o tamanho antigo em cache dentro do contêiner e truncou o arquivo PEM (\code{bad end line}), obrigando o uso de \code{docker compose up -d --force-recreate nginx} e inspirando a mesma precaução na Falha 4;
-  \item \textbf{Requisitos ocultos do OpenSSL 3.5.9 (Etapa 5 e Falha 4):} na Etapa 5, o Nginx recusou inicialmente validar clientes mTLS enquanto não foi emitida uma CRL também para a CA Raiz (\code{ca.crl.pem} concatenada em \code{ca-bundle.crl.pem}), devido à flag \code{X509\_V\_FLAG\_CRL\_CHECK\_ALL}. De modo análogo, na Falha 4, apenas listar \code{TLSv1 TLSv1.1} no \code{nginx.conf} não bastava no OpenSSL 3.5.9 com certificado ECDSA P-256: foi necessário combinar \code{@SECLEVEL=0}, curva \code{prime256v1} e suítes \code{ECDHE-ECDSA-*}.
+\subsection{Desvios Identificados na Trilha A (PKI, TLS, Nginx e LaTeX)}
+\label{sec:ia-critica-a}
+
+\begin{enumerate}[leftmargin=1.4cm,itemsep=3pt,topsep=4pt]
+  \item \textbf{Brecha inicial no \code{.gitignore} e reemissão na CA (Etapas 2 e 4):} a regra inicial \code{!**/public/*.pem} poderia liberar arquivos \code{*key*.pem} colocados em \code{public/}; além disso, reemitir certificados após incluir CDP exigiu ajustar \code{unique\_subject = no} e liberar temporariamente permissões \code{444}/\code{400}. A exceção do \code{.gitignore} foi restringida a \code{*.cert.pem}, \code{*.chain.pem} e \code{*.crl.pem};
+  \item \textbf{Sugestão inicial de Caddy versus Nginx (Etapa 4):} no planejamento preliminar, sugeriu-se o Caddy como alternativa equivalente ao Nginx. Ao confrontar a Etapa 4 (validação de CRL em \code{/admin}) e a Falha 4 (TLS 1.0 e 1.1 com CBC), verificou-se que o Caddy 2 não possui checagem nativa de CRL sem compilação customizada (\code{xcaddy}) e removeu TLS 1.0/1.1, consolidando o \textbf{Nginx} em Docker;
+  \item \textbf{Requisitos ocultos do OpenSSL 3.5.x (Etapa 5, Falha 2 e Falha 4):} (a) na Etapa 5, o Nginx recusou mTLS com \code{error 3} até emitir uma CRL também para a CA Raiz (\code{ca.crl.pem} no bundle) por causa de \code{X509\_V\_FLAG\_\allowbreak CRL\_CHECK\_ALL}, e a tag \code{drwetter/\allowbreak testssl.sh:latest} não existia no Docker Hub (corrigida para \code{:3.2}); (b) na Falha 2, a hipótese previu \code{error 24}, enquanto o OpenSSL 3.5.5 e o Python 3.14 retornaram o código real \textbf{\code{error 92}}; (c) na Falha 4, listar apenas \code{TLSv1 TLSv1.1} não negociava sob \code{@SECLEVEL=2} e \code{X25519}, exigindo \code{@SECLEVEL=0}, \code{prime256v1} e suítes \code{ECDHE-ECDSA-*} CBC;
+  \item \textbf{Cache \code{virtiofs} no Docker Desktop e ajustes no LaTeX (Falha 3 e Relatório):} na Falha 3, espaços após \code{\textbackslash} quebraram o comando multilinha no \code{zsh} e o \code{nginx -s reload} falhou (\code{bad end line}) porque o bind-mount de arquivo único manteve em cache o tamanho antigo de \code{ca-bundle.crl.pem} (966 vs. 1015~B), exigindo \code{--force-recreate nginx}. Na geração do relatório, \code{lualatex} falhou por falta de \code{luaotfload-main}, exigindo migração para \code{xelatex}, correção dos rótulos de quadros/diagrama TikZ e exceção no \code{.gitignore} para versionar o PDF final.
 \end{enumerate}
 
-Esses desvios reforçam a lição central da disciplina: ferramentas de IA aceleram a organização e o raciocínio conceitual, mas jamais substituem a execução experimental, a leitura crítica de logs e a validação em ambiente real.
+\subsection{Desvios Identificados na Trilha B (FastAPI, Argon2id, Sessão, AEAD e Wireshark)}
+\label{sec:ia-critica-b}
+
+\begin{enumerate}[leftmargin=1.4cm,itemsep=3pt,topsep=4pt]
+  \item \textbf{Calibração distorcida em ambiente restrito e latência em CPU híbrida (Etapa 6):} na primeira execução dentro de ambiente \textit{sandboxed}, o script coletou erro em \code{Get-CimInstance} e calibrou o Argon2id em apenas \code{192~MiB} (387,7~ms), além de um teste rígido (\code{<= 700~ms}) falhar em picos de escalonamento dos \textit{E-cores} do Intel Core i7-1355U. A dupla descartou essa tentativa e executou o benchmark diretamente no notebook real, atingindo \textbf{\code{512~MiB, t=2, p=2} $\rightarrow$ \code{400,0~ms}} (dobrando a proteção de memória);
+  \item \textbf{Excesso inicial de arquivos e conflitos com abas abertas no editor (Etapas 6 a 8):} a IA gerou inicialmente vários módulos fragmentados antes de consolidar o entendimento conceitual, e edições automatizadas em disco com arquivos abertos no VS Code provocaram duplicações/reversões temporárias. A equipe reconstruiu a API de forma enxuta em um único \code{app/main.py} e validou todos os arquivos via \code{git diff} antes de cada PR;
+  \item \textbf{Portabilidade no Windows/Git Bash e filtro amplo no Wireshark (Etapas 7, 8 e Falha 7):} caminhos \code{/tmp/...} geraram \code{FileNotFoundError} no Python nativo do Windows, o caractere \code{!} em aspas duplas no Bash disparou \textit{history expansion} cancelando silenciosamente a adulteração de 1 byte na Etapa 8, e o filtro inicial \code{http} no Wireshark capturou ruído de outros serviços locais (\code{/healthz}) -- todos corrigidos com comandos curtos, caminhos relativos e filtro \code{http \&\& tcp.port == 8001};
+  \item \textbf{Endurecimento complementar encontrado na revisão cruzada (Integração \code{v1.0-parte1}):} o código inicial da Trilha B não sanitizava aspas em \code{Content-\allowbreak Disposition}, não repetia flags de segurança no \code{delete\_cookie} do \code{/logout} e não checava redundantemente \code{X-Client-Verify == "SUCCESS"} em \code{/admin} -- corrigidos integralmente no commit \code{8a5167a}.
+\end{enumerate}
+
+Esses desvios comprovam a lição central da disciplina: ferramentas de IA aceleram a organização e o raciocínio conceitual, mas jamais substituem a execução experimental nas máquinas reais, a leitura crítica de logs e a revisão humana cruzada.
